@@ -143,5 +143,7 @@ def logout(token):
 def require_role(user, role):
     if not user:
         raise AuthError("Please log in.")
+    if user.get("is_admin"):
+        raise Forbidden("The admin account only manages FishMatch. It cannot buy or sell.")
     if user["role"] != role:
         raise Forbidden("Only %s accounts can do this." % ("fisherfolk" if role == "fisherfolk" else "buyer"))

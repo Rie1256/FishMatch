@@ -61,3 +61,17 @@ def report(user, uid, d):
         raise ValueError("Please tell us briefly why you are reporting this account.")
     db.execute("INSERT OR REPLACE INTO reports(reporter_id,user_id,reason) VALUES(?,?,?)", (user["id"], t["id"], reason))
     return {"ok": True}
+
+
+def activity(user):
+    """What people did in the app, newest first. Private chat messages are deliberately left out."""
+    _admin(user)
+    return db.fetch_all(
+        "SELECT a.kind, a.detail, a.created_at, u.id AS user_id, u.name FROM ("
+        "SELECT 'New account' AS kind, id AS uid, role AS detail, created_at FROM users WHERE is_admin=0 "
+        "UNION ALL SELECT 'Posted fish', owner_id, species || ', ' || quantity_kg || ' kg', created_at FROM fish_listings "
+        "UNION ALL SELECT 'Commented', user_id, body, created_at FROM post_comments "
+        "UNION ALL SELECT 'Ordered', buyer_id, species || ', ' || quantity_kg || ' kg (' || status || ')', created_at FROM orders "
+        "UNION ALL SELECT 'Rated a seller', buyer_id, rating || ' stars ' || comment, created_at FROM reviews "
+        "UNION ALL SELECT 'Reported an account', r.reporter_id, t.name || ': ' || r.reason, r.created_at FROM reports r JOIN users t ON t.id=r.user_id"
+        ") a JOIN users u ON u.id=a.uid ORDER BY a.created_at DESC LIMIT 200")
