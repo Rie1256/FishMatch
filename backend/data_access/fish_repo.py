@@ -1,4 +1,5 @@
 # BACKEND
+from application.extras import FRESH_SQL
 from database import db
 
 _FIELDS = ("species", "quantity_kg", "price_per_kg", "location", "freshness", "catch_date", "notes",
@@ -40,14 +41,14 @@ def list_by_owner(owner_id):
 
 
 def list_active():
-    return db.fetch_all("SELECT * FROM fish_listings WHERE status='active'")
+    return db.fetch_all("SELECT * FROM fish_listings WHERE status='active' AND " + FRESH_SQL.format(""))
 
 
 def list_market(limit=200):
     return db.fetch_all(
         "SELECT l.*, u.name AS fisher_name, u.avatar AS fisher_avatar, "
         "(SELECT ROUND(AVG(rating),1) FROM reviews WHERE seller_id=l.owner_id) AS fisher_rating, (SELECT COUNT(*) FROM reviews WHERE seller_id=l.owner_id) AS fisher_reviews FROM fish_listings l JOIN users u ON u.id=l.owner_id "
-        "WHERE l.status='active' ORDER BY l.id DESC LIMIT ?", (limit,))
+        "WHERE l.status='active' AND " + FRESH_SQL.format("l.") + " ORDER BY l.id DESC LIMIT ?", (limit,))
 
 
 def set_status(lid, status):
