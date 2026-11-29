@@ -45,3 +45,8 @@ def mark_read(user, d):
         raise ValueError("Invalid notification.")
     db.execute("UPDATE notifications SET is_read=1 WHERE id=? AND user_id=?", (nid, user["id"]))
     return {"ok": True}
+
+
+def delete(user, nid):
+    db.execute("DELETE FROM notifications WHERE id=? AND user_id=?", (int(nid), user["id"]))
+    return {"ok": True}
