@@ -4,6 +4,7 @@ import math
 from contextlib import closing
 from application import auth, pricing
 from database import db
+from application import notifications
 
 MAX_OPEN = 10  # a buyer can hold at most this many unfinished orders, so one fake account cannot lock up the market
 
@@ -45,6 +46,7 @@ def buy(user, d):
         oid = c.execute("INSERT INTO orders(listing_id,seller_id,buyer_id,species,quantity_kg,price_per_kg,total,prep,regular_total,discount) VALUES(?,?,?,?,?,?,?,?,?,?)",
                         (lid, l["owner_id"], user["id"], l["species"], kg, q["per_kg"], q["total"], prep, q["regular_total"], q["discount"])).lastrowid
         c.commit()
+    notifications.push(l["owner_id"], "order", user, "%s ordered %g kg of %s (%s)" % (user["name"], kg, l["species"], "₱{:,.2f}".format(q["total"])), "#/history")
     return {"id": oid, "kg": kg, "total": q["total"], "regular_total": q["regular_total"], "discount": q["discount"], "prep": prep}
 
 
@@ -110,7 +112,10 @@ def finish(user, oid, action):
         if user["id"] != o["seller_id"]:
             raise auth.Forbidden("Only the seller can mark an order as completed.")
         db.execute("UPDATE orders SET status='completed' WHERE id=?", (o["id"],))
+        notifications.push(o["buyer_id"], "order_done", user, "%s marked your order of %s as completed. You can now rate the seller." % (user["name"], o["species"]), "#/history")
     else:  # cancel: the kg go back on sale
         db.transaction([("UPDATE orders SET status='cancelled' WHERE id=?", (o["id"],)),
                         ("UPDATE fish_listings SET quantity_kg=ROUND(quantity_kg+?,2), status='active' WHERE id=? AND status IN ('active','sold')", (o["quantity_kg"], o["listing_id"]))])
+        other = o["buyer_id"] if user["id"] == o["seller_id"] else o["seller_id"]
+        notifications.push(other, "order_cancel", user, "%s cancelled the order for %s" % (user["name"], o["species"]), "#/history")
     return {"ok": True}

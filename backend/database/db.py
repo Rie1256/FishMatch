@@ -83,6 +83,28 @@ CREATE TABLE IF NOT EXISTS order_history(
   state TEXT NOT NULL CHECK(state IN ('archived','restored','hidden')),
   archived_at TEXT DEFAULT CURRENT_TIMESTAMP,
   PRIMARY KEY(order_id, user_id));
+CREATE TABLE IF NOT EXISTS posts(
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  owner_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  caption TEXT NOT NULL DEFAULT '', created_at TEXT DEFAULT CURRENT_TIMESTAMP);
+CREATE INDEX IF NOT EXISTS idx_posts_owner ON posts(owner_id, id);
+CREATE TABLE IF NOT EXISTS post_comments(
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  post_id INTEGER NOT NULL REFERENCES posts(id) ON DELETE CASCADE,
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  parent_id INTEGER, body TEXT NOT NULL, created_at TEXT DEFAULT CURRENT_TIMESTAMP);
+CREATE INDEX IF NOT EXISTS idx_comments_post ON post_comments(post_id, id);
+CREATE TABLE IF NOT EXISTS likes(
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  target_type TEXT NOT NULL CHECK(target_type IN ('post','comment')),
+  target_id INTEGER NOT NULL, created_at TEXT DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY(user_id, target_type, target_id));
+CREATE TABLE IF NOT EXISTS notifications(
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  kind TEXT NOT NULL, actor_id INTEGER, text TEXT NOT NULL, link TEXT NOT NULL DEFAULT '',
+  is_read INTEGER NOT NULL DEFAULT 0, created_at TEXT DEFAULT CURRENT_TIMESTAMP);
+CREATE INDEX IF NOT EXISTS idx_notif_user ON notifications(user_id, is_read, id);
 CREATE TABLE IF NOT EXISTS uploads(
   name TEXT PRIMARY KEY,
   owner_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -106,7 +128,7 @@ NEW_LISTING_COLUMNS = [("photo", "TEXT DEFAULT ''"), ("source", "TEXT NOT NULL D
                        ("delivery", "TEXT NOT NULL DEFAULT 'pickup'"), ("min_order_kg", "REAL NOT NULL DEFAULT 0"),
                        ("prep_options", "TEXT NOT NULL DEFAULT '[\"whole\"]'"), ("bulk_tiers", "TEXT NOT NULL DEFAULT '[]'"),
                        ("caught_at", "TEXT NOT NULL DEFAULT ''"), ("updated_at", "TEXT NOT NULL DEFAULT ''"),
-                       ("photos", "TEXT NOT NULL DEFAULT '[]'")]
+                       ("photos", "TEXT NOT NULL DEFAULT '[]'"), ("post_id", "INTEGER")]
 
 NEW_ORDER_COLUMNS = [("prep", "TEXT NOT NULL DEFAULT 'whole'"), ("regular_total", "REAL NOT NULL DEFAULT 0"),
                      ("discount", "REAL NOT NULL DEFAULT 0")]
@@ -138,6 +160,16 @@ def init_db():
                 c.execute("ALTER TABLE orders ADD COLUMN %s %s" % (name, decl))
         # old listings: use their created time as the "last updated" and their catch date as the catch time
         c.execute("UPDATE fish_listings SET updated_at=strftime('%Y-%m-%dT%H:%M:%SZ', created_at) WHERE updated_at=''")
+        # messages: unread tracking (old messages count as already read)
+        have_m = set(r[1] for r in c.execute("PRAGMA table_info(messages)"))
+        if "read_at" not in have_m:
+            c.execute("ALTER TABLE messages ADD COLUMN read_at TEXT")
+            c.execute("UPDATE messages SET read_at=created_at")
+        # every old listing becomes its own post, so the feed shows everything that was ever posted
+        for r in c.execute("SELECT id, owner_id, created_at FROM fish_listings WHERE post_id IS NULL").fetchall():
+            pid = c.execute("INSERT INTO posts(owner_id, caption, created_at) VALUES(?,?,?)", (r[1], "", r[2])).lastrowid
+            c.execute("UPDATE fish_listings SET post_id=? WHERE id=?", (pid, r[0]))
+        c.execute("CREATE INDEX IF NOT EXISTS idx_listings_post ON fish_listings(post_id)")
         c.commit()
 
 

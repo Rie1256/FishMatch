@@ -6,6 +6,7 @@ from datetime import datetime, timedelta, timezone
 from application import auth, matching, pricing, uploads
 from application.validation import FRESHNESS, breakdown, choice, day, number, text
 from data_access import fish_repo, match_repo
+from database import db
 
 
 SOURCES = ("wild", "farmed")
@@ -104,6 +105,7 @@ def post_listing(user, d):
     ph = _photos(user, d) or []
     c["photos"], c["photo"] = json.dumps(ph), (ph[0] if ph else "")
     lid = fish_repo.create(user["id"], c)
+    fish_repo.set_post(lid, db.execute("INSERT INTO posts(owner_id, caption) VALUES(?,?)", (user["id"], "")))
     matching.rematch_all()
     return _public(fish_repo.get(lid))
 
@@ -158,10 +160,8 @@ def get_details(user, lid):
     if not user:
         raise auth.AuthError("Please log in.")
     l = fish_repo.get_with_owner(lid)
-    if not l or (user["role"] == "buyer" and l["status"] != "active"):
-        raise LookupError("Listing not found.")
-    if user["role"] == "fisherfolk" and l["owner_id"] != user["id"]:
-        raise auth.Forbidden("That listing belongs to another account.")
+    if not l or (l["owner_id"] != user["id"] and l["status"] != "active"):
+        raise LookupError("Listing not found.")  # fisherfolk can look at other sellers' fish too, but only the owner sees sold or removed ones
     owner = {"name": l.pop("owner_name"), "phone": l.pop("owner_phone"),
              "email": l.pop("owner_email"), "location": l.pop("owner_location"),
              "avatar": l.pop("owner_avatar"), "bio": l.pop("owner_bio")}

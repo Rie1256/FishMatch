@@ -56,3 +56,7 @@ def set_status(lid, status):
 
 def delete(lid):
     db.execute("DELETE FROM fish_listings WHERE id=?", (lid,))
+
+
+def set_post(lid, post_id):
+    db.execute("UPDATE fish_listings SET post_id=? WHERE id=?", (post_id, lid))

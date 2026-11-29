@@ -1,6 +1,6 @@
 # BACKEND
 """Seller ratings and reviews. Only the buyer of a completed order can review it, once."""
-from application import auth
+from application import auth, notifications
 from database import db
 
 
@@ -28,6 +28,7 @@ def submit(user, oid, d):
         if "UNIQUE" in str(e):
             raise ValueError("You already reviewed this order.")
         raise
+    notifications.push(o["seller_id"], "review", user, "%s rated you %d★%s" % (user["name"], rating, (": " + comment[:60]) if comment else ""), "#/seller/%d" % o["seller_id"])
     return {"ok": True}
 
 

@@ -10,7 +10,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import config
 from application import admin, auth, orders, buyer_mgmt, fish_mgmt, google_auth, mailer, matching, passkeys, recovery, user_mgmt
-from application import messenger, reviews, uploads
+from application import messenger, notifications, reviews, social, uploads
 
 # the FRONTEND folder sits next to backend/
 STATIC = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), "frontend")
@@ -292,6 +292,61 @@ def _matches(c):
     return 200, (matching.for_owner if _is_fisher(c) else matching.for_buyer)(c.user)
 
 
+@route("GET", "/api/feed")
+def _feed(c):
+    return 200, social.feed(c.user, {k: v[0] for k, v in c.query.items()})
+
+
+@route("GET", r"/api/posts/(\d+)")
+def _post_one(c):
+    return 200, social.one(c.user, c.args[0])
+
+
+@route("POST", "/api/posts")
+def _post_create(c):
+    return 201, social.create(c.user, c.body)
+
+
+@route("DELETE", r"/api/posts/(\d+)")
+def _post_delete(c):
+    return 200, social.delete(c.user, c.args[0])
+
+
+@route("GET", r"/api/posts/(\d+)/comments")
+def _comments(c):
+    return 200, social.comments(c.user, c.args[0])
+
+
+@route("POST", r"/api/posts/(\d+)/comments")
+def _comment_add(c):
+    return 201, social.add_comment(c.user, c.args[0], c.body)
+
+
+@route("DELETE", r"/api/comments/(\d+)")
+def _comment_del(c):
+    return 200, social.delete_comment(c.user, c.args[0])
+
+
+@route("POST", "/api/like")
+def _like(c):
+    return 200, social.toggle_like(c.user, c.body)
+
+
+@route("GET", "/api/notifications")
+def _notifs(c):
+    return 200, notifications.listing(c.user)
+
+
+@route("POST", "/api/notifications/read")
+def _notifs_read(c):
+    return 200, notifications.mark_read(c.user, c.body)
+
+
+@route("GET", "/api/unread")
+def _unread(c):
+    return 200, notifications.unread(c.user)
+
+
 class Handler(BaseHTTPRequestHandler):
     def log_message(self, *args):
         pass
@@ -342,7 +397,7 @@ class Handler(BaseHTTPRequestHandler):
             body = {}
             n = int(self.headers.get("Content-Length") or 0)
             if n:
-                if n > 1000000:
+                if n > 3000000:
                     raise ValueError("Request too large.")
                 body = json.loads(self.rfile.read(n).decode("utf-8"))
                 if not isinstance(body, dict):

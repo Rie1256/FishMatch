@@ -8,7 +8,7 @@ import uuid
 from database import db
 
 MAX_BYTES = 600000
-MAX_PER_USER = 400
+MAX_PER_USER = 20000
 _TYPES = {b"\xff\xd8\xff": "jpg", b"\x89PNG": "png"}
 _NAME = re.compile(r"^[a-f0-9]{32}\.(jpg|png|webp)$")
 CTYPE = {"jpg": "image/jpeg", "png": "image/png", "webp": "image/webp"}

@@ -287,13 +287,13 @@ pub.landing = pub.login;
 
 /* ---------- app shell ---------- */
 const NAV = {
-  fisherfolk: [['dashboard', 'Dashboard', 'dashboard'], ['post', 'Post fish', 'post'], ['listings', 'Manage listings', 'listings'], ['matches', 'Matching results', 'match'], ['profile', 'Profile', 'profile'], ['settings', 'Settings', 'sliders']],
+  fisherfolk: [['dashboard', 'Dashboard', 'dashboard'], ['market', 'Browse fish', 'search'], ['post', 'Post fish', 'post'], ['listings', 'Manage listings', 'listings'], ['matches', 'Matching results', 'match'], ['profile', 'Profile', 'profile'], ['settings', 'Settings', 'sliders']],
   buyer: [['dashboard', 'Dashboard', 'dashboard'], ['market', 'Browse fish', 'search'], ['requirement', 'Submit requirement', 'post'], ['requirements', 'Manage requirements', 'listings'], ['matches', 'Matching results', 'match'], ['profile', 'Profile', 'profile'], ['settings', 'Settings', 'sliders']]
 };
 const shell = (page, title, html, stat) => `<div class="app"><aside class="side"><a class="lgcard" href="#/dashboard"><img src="/logo-light.png" alt="FishMatch"></a>
-  ${[...NAV[me.role], ['history', 'History', 'listings'], ['messages', 'Messages', 'post'], ...(me.is_admin ? [['admin', 'Admin', 'profile']] : [])].map(([k, label, ic]) => `<a class="nav ${k === page ? 'on' : ''}" href="#/${k}">${ico(ic)}${label}</a>`).join('')}
+  ${[...NAV[me.role], ['history', 'History', 'listings'], ['messages', 'Messages', 'post'], ...(me.is_admin ? [['admin', 'Admin', 'profile']] : [])].map(([k, label, ic]) => `<a class="nav ${k === page ? 'on' : ''}" href="#/${k}">${ico(ic)}${label}${k === 'messages' ? '<span class="nbadge" data-badge="messages" hidden></span>' : ''}</a>`).join('')}
   <div class="sp"></div><a class="sidepro" href="#/profile">${av(me)}<span>${esc(me.name)}<small>View profile</small></span></a><button class="nav" data-act="switcher">${ico('swap')}Switch account</button><button class="nav" data-act="logout">${ico('out')}Log out</button></aside>
-  <main><div class="top"><h1>${title}</h1>${stat || ''}<a class="chip" href="#/profile">${av(me)}<div>${esc(me.name)}<small>${me.role === 'buyer' ? 'Fish buyer' : 'Fisherfolk'} · ${esc(me.location)}</small></div></a></div>${html}</main></div>`;
+  <main><div class="top"><h1>${title}</h1>${stat || ''}<a class="bell" href="#/notifications" aria-label="Notifications">🔔<span class="nbadge" data-badge="bell" hidden></span></a><a class="chip" href="#/profile">${av(me)}<div>${esc(me.name)}<small>${me.role === 'buyer' ? 'Fish buyer' : 'Fisherfolk'} · ${esc(me.location)}</small></div></a></div>${html}</main></div>`;
 
 const fisher = () => me.role === 'fisherfolk';
 let HIST_TAB = 'active';
@@ -429,7 +429,7 @@ const priv = {
       <div class="contact"><div class="crow">${av(o, 'md')}<div><b><a href="#/seller/${l.owner_id}">${esc(o.name)}</a></b><br>${rated(o.rating || 0, o.reviews || 0)}</div></div>${o.bio ? `<p class="obio">${esc(o.bio)}</p>` : ''}${esc(o.location)}<br>${esc(o.phone)}<br>${esc(o.email)}<br><a class="sm" style="margin-top:8px" href="#/seller/${l.owner_id}">Seller profile and reviews</a></div>
       ${buy}
       ${!fisher() ? `<button type="button" class="sm del" data-act="reportUser" data-id="${l.owner_id}">Report this account</button>` : ''}
-      <a class="link" href="#/${fisher() ? 'listings' : 'market'}">${fisher() ? 'Back to my listings' : 'Back to browse fish'}</a></div>`};
+      <a class="link" href="#/${fisher() && l.owner_id === me.id ? 'listings' : 'market'}">${fisher() && l.owner_id === me.id ? 'Back to my listings' : 'Back to browse fish'}</a></div>`};
   },
   async history() {
     const all = await api('GET', '/api/orders?view=all'), st = {reserved: 'Reserved', completed: 'Completed', cancelled: 'Cancelled'};
@@ -450,17 +450,18 @@ const priv = {
     const s = await api('GET', '/api/sellers/' + encodeURIComponent(id));
     const bars = [5, 4, 3, 2, 1].map(n => `<div class="bar"><span>${n}★</span><i><b style="width:${s.count ? Math.round(100 * s.stars[n] / s.count) : 0}%"></b></i><span>${s.stars[n]}</span></div>`).join('');
     const revs = s.reviews.length ? s.reviews.map(r => `<div class="review"><div class="crow">${av({name: r.buyer_name, avatar: r.buyer_avatar}, 'sm')}<div><b>${esc(r.buyer_name)}</b><br>${stars(r.rating)} <small class="muted">${esc(String(r.created_at).slice(0, 10))}</small></div></div>${r.comment ? `<p>${esc(r.comment)}</p>` : ''}</div>`).join('') : '<p class="empty">No reviews yet. Buyers can rate this seller after a completed order.</p>';
-    const lst = s.listings.length ? `<div class="mgrid" style="margin-top:8px">${s.listings.map(l => `<a class="mcard" href="#/listing/${l.id}"><div class="mimg">${l.photo ? `<img src="${esc(l.photo)}" alt="" loading="lazy">` : FISH}</div><div class="mbody"><h3>${esc(l.species)}</h3><div class="mprice">${peso(l.price_per_kg)}<small> per kg</small></div><div class="mmeta">${agoTag('Caught', l.caught_at || l.catch_date)}</div></div></a>`).join('')}</div>` : '<p class="empty">No fish for sale right now.</p>';
+    FEED.params = {seller: id}; const fd = await api('GET', '/api/feed?seller=' + encodeURIComponent(id)); FEED.posts = fd.posts; FEED.more = fd.more;
+    const lst = `<div id="pfeed">${postsHtml(fd.posts)}</div><div id="pmore">${moreBtn()}</div>`;
     return {title: 'Seller profile', html: `<div class="pgrid"><div class="card pcard"><div class="av xl">${avInner(s)}</div><h2>${esc(s.name)}</h2><span class="badge">Fisherfolk</span>
       <div class="bigrate">${s.count ? `<b>${s.avg}</b> ${stars(s.avg, 'lg')}<div><small>${s.count} ${s.count === 1 ? 'review' : 'reviews'}</small></div>` : '<small class="muted">No reviews yet</small>'}</div>${s.count ? `<div class="bars">${bars}</div>` : ''}
       <p class="pbio">${s.bio ? esc(s.bio) : 'This seller has not written anything about themselves yet.'}</p><ul class="pinfo"><li>${ico('pin')}${esc(s.location)}</li></ul>
       ${s.chat_order_id ? `<a class="btn" href="#/chat/${s.chat_order_id}">💬 Message seller</a>` : (me.role === 'buyer' ? '<p class="fine">You can message this seller once you have an order with them.</p>' : '')}
       <p class="since">Member since ${esc(String(s.created_at).slice(0, 10))}</p></div>
-      <div><div class="card"><h3 class="dh" style="margin-top:0">Ratings and reviews</h3>${revs}</div><div class="card" style="margin-top:18px"><h3 class="dh" style="margin-top:0">Fish for sale</h3>${lst}</div></div></div>`};
+      <div><div class="card"><h3 class="dh" style="margin-top:0">Ratings and reviews</h3>${revs}</div><div class="card" style="margin-top:18px"><h3 class="dh" style="margin-top:0">Posts</h3>${lst}</div></div></div>`};
   },
   async messages() {
     const rows = await api('GET', '/api/conversations'), st = {reserved: 'Open order', completed: 'Completed', cancelled: 'Cancelled'};
-    return {title: 'Messages', html: `<div class="card">${rows.length ? rows.map(c => `<a class="convo" href="#/chat/${c.order_id}">${av({name: c.other_name, avatar: c.other_avatar}, 'md')}<div class="ctxt"><b>${esc(c.other_name)}</b><small>${esc(c.species)} · ${kg(c.quantity_kg)} · ${st[c.status]}</small><span>${c.last_body ? esc(c.last_body.slice(0, 80)) : '<i>No messages yet. Say hello.</i>'}</span></div><small class="muted">${c.last_at ? esc(fmtTime(c.last_at)) : ''}</small></a>`).join('') : '<p class="empty">No conversations yet. A private chat opens for every order between a buyer and a seller.</p>'}</div>`};
+    return {title: 'Messages', html: `<div class="card">${rows.length ? rows.map(c => `<a class="convo" href="#/chat/${c.order_id}">${av({name: c.other_name, avatar: c.other_avatar}, 'md')}<div class="ctxt"><b>${esc(c.other_name)}${c.unread ? `<span class="nbadge" style="margin-left:8px">${c.unread}</span>` : ''}</b><small>${esc(c.species)} · ${kg(c.quantity_kg)} · ${st[c.status]}</small><span>${c.last_body ? esc(c.last_body.slice(0, 80)) : '<i>No messages yet. Say hello.</i>'}</span></div><small class="muted">${c.last_at ? esc(fmtTime(c.last_at)) : ''}</small></a>`).join('') : '<p class="empty">No conversations yet. A private chat opens for every order between a buyer and a seller.</p>'}</div>`};
   },
   async chat(id) {
     const t = await api('GET', '/api/orders/' + encodeURIComponent(id) + '/messages');
@@ -513,7 +514,7 @@ const priv = {
       <button type="button" class="btn red" data-act="deleteAsk">Delete my account</button></div></div>`};
   }
 };
-const ALLOWED = {fisherfolk: ['dashboard', 'post', 'listings', 'matches', 'profile', 'settings', 'listing', 'seller', 'messages', 'chat'], buyer: ['dashboard', 'market', 'requirement', 'requirements', 'matches', 'profile', 'settings', 'listing', 'seller', 'messages', 'chat']};
+const ALLOWED = {fisherfolk: ['dashboard', 'market', 'post', 'listings', 'matches', 'profile', 'settings', 'listing', 'seller', 'messages', 'chat', 'notifications', 'viewpost'], buyer: ['notifications', 'viewpost', 'dashboard', 'market', 'requirement', 'requirements', 'matches', 'profile', 'settings', 'listing', 'seller', 'messages', 'chat']};
 
 /* ---------- actions ---------- */
 const forms = {
@@ -700,12 +701,7 @@ function marketCards(rows) {
     <div class="mbody"><h3>${esc(l.species)}</h3><div class="mprice">${peso(l.price_per_kg)}<small> per kg</small></div>
     <div class="mrate">${l.fisher_reviews ? `${stars(l.fisher_rating)} <small>${l.fisher_rating} (${l.fisher_reviews})</small>` : '<small class="muted">No reviews yet</small>'}</div><div class="mmeta">${l.bulk_tiers && l.bulk_tiers.length ? '<span class="badge bulk">Bulk discount</span>' : ''}<span class="badge">${cap(esc(l.freshness))}</span><span class="badge" style="background:var(--tint);color:var(--deep)">${l.source === 'farmed' ? 'Farm-raised' : 'Wild-caught'}</span><br>${kg(l.quantity_kg)} available · ${esc(l.location)}<br>${agoTag('Caught', l.caught_at || l.catch_date, 'caught')}</div><div class="by">${av({name: l.fisher_name, avatar: l.fisher_avatar}, 'sm')}<span>${esc(l.fisher_name)}</span></div></div></a>`).join('');
 }
-function drawMarket() {
-  const q = $('#mq').value.trim().toLowerCase(), loc = $('#ml').value.trim().toLowerCase(), mp = parseFloat($('#mp').value), sort = $('#ms').value;
-  let r = (window._market || []).filter(l => (!q || l.species.toLowerCase().includes(q)) && (!loc || l.location.toLowerCase().includes(loc)) && (isNaN(mp) || l.price_per_kg <= mp));
-  if (sort === 'low') r.sort((a, b) => a.price_per_kg - b.price_per_kg); else if (sort === 'qty') r.sort((a, b) => b.quantity_kg - a.quantity_kg);
-  $('#mgrid').innerHTML = marketCards(r);
-}
+function drawMarket() { clearTimeout(window._ft); window._ft = setTimeout(reloadFeed, 300); }
 document.addEventListener('input', e => {
   if (['mq', 'ml', 'mp', 'ms'].includes(e.target.id)) drawMarket();
   if (['lq', 'll'].includes(e.target.id)) drawList();
@@ -915,8 +911,9 @@ async function render() {
       const key = (ALLOWED[me.role].includes(page) || page === 'history' || (page === 'admin' && me.is_admin)) ? page : 'dashboard';
       LIST = null;
       const p = await priv[key](arg);
-      $('#root').innerHTML = shell(key === 'chat' ? 'messages' : key === 'seller' ? 'market' : key, p.title, p.html, p.stat);
+      $('#root').innerHTML = shell(key === 'chat' ? 'messages' : (key === 'seller' || key === 'viewpost') ? 'market' : key, p.title, p.html, p.stat);
       if (p.after) p.after();
+      pollUnread(); startUnreadPoll();
     }
     scrollTo(0, 0);
     if (isPub) { initGoogle(); }
@@ -967,3 +964,174 @@ document.addEventListener('change', async e => {
     e.target.value = '';
   }
 });
+
+/* ================= v3: feed (Facebook-style posts), comments, likes, notifications ================= */
+const FEED = {posts: [], more: false, params: {}};
+const likeTxt = n => n ? `👍 ${n}` : '';
+function itemTile(l, mine) {
+  const ph = l.photos || [], sold = l.status !== 'active' || l.quantity_kg <= 0;
+  return `<div class="pitem ${sold ? 'sold' : ''}"><a class="pimg" href="#/listing/${l.id}">${ph[0] ? `<img src="${esc(ph[0])}" alt="${esc(l.species)}" loading="lazy">` : FISH}${ph.length > 1 ? `<span class="pmore">+${ph.length - 1}</span>` : ''}${sold ? '<span class="soldtag">Sold out</span>' : ''}</a>
+    <div class="pib"><b>${esc(l.species)}</b><div class="pprice">${peso(l.price_per_kg)}<small> / kg</small></div>
+    <div class="pkg">${sold ? 'Sold out' : kg(l.quantity_kg) + ' available'}</div>
+    <div><span class="badge">${cap(esc(l.freshness))}</span><span class="badge" style="background:var(--tint);color:var(--deep)">${l.source === 'farmed' ? 'Farm-raised' : 'Wild-caught'}</span>${l.bulk_tiers && l.bulk_tiers.length ? '<span class="badge bulk">Bulk discount</span>' : ''}</div>
+    <div>${agoTag('Caught', l.caught_at || l.catch_date, 'caught')}</div>
+    ${mine ? `<a class="sm pbuy" href="#/post/${l.id}">Edit</a>` : sold ? '' : `<a class="sm pbuy" href="#/listing/${l.id}">${fisher() ? 'View' : 'Buy'}</a>`}</div></div>`;
+}
+function postCard(p) {
+  const loc = p.items[0] ? p.items[0].location : p.owner_location, n = p.items.length;
+  return `<article class="post card" id="post-${p.id}">
+    <header class="phd">${av({name: p.owner_name, avatar: p.owner_avatar}, 'md')}<div class="phn"><a href="#/seller/${p.owner_id}"><b>${esc(p.owner_name)}</b></a>${p.owner_reviews ? `<span class="prate">${stars(p.owner_rating)} <small style="display:inline">${p.owner_rating} (${p.owner_reviews})</small></span>` : '<span class="prate"><small style="display:inline">No reviews yet</small></span>'}<small>${esc(loc)} · ${agoTag('', p.created_at)}</small></div>
+    ${p.mine || me.is_admin ? `<button type="button" class="sm del" data-act="postDel" data-id="${p.id}">Delete</button>` : ''}</header>
+    ${p.caption ? `<p class="pcap">${esc(p.caption)}</p>` : ''}
+    <div class="pitems ${n > 6 ? 'collapsed' : ''}" id="pit-${p.id}">${p.items.map(l => itemTile(l, p.mine)).join('')}</div>
+    ${n > 6 ? `<button type="button" class="sm pall" data-act="itemsAll" data-id="${p.id}">Show all ${n} fish</button>` : ''}
+    <div class="pstat"><span id="lk-${p.id}">${likeTxt(p.likes)}</span><button type="button" class="lnk" data-act="cmToggle" data-id="${p.id}"><span id="cc-${p.id}">${p.comments}</span> ${p.comments === 1 ? 'comment' : 'comments'}</button></div>
+    <div class="pact"><button type="button" class="pa ${p.liked ? 'on' : ''}" id="lb-${p.id}" data-act="likePost" data-id="${p.id}">👍 Like</button><button type="button" class="pa" data-act="cmToggle" data-id="${p.id}">💬 Comment</button></div>
+    <div class="cms" id="cms-${p.id}" hidden></div></article>`;
+}
+const postsHtml = rows => rows.length ? rows.map(postCard).join('') : '<div class="card"><p class="empty">No posts yet.</p></div>';
+const moreBtn = () => FEED.more ? '<div style="text-align:center;margin:6px 0 20px"><button type="button" class="btn" data-act="feedMore">Load more posts</button></div>' : (FEED.posts.length ? '<p class="fine" style="text-align:center;margin:10px 0 24px">You have seen all posts.</p>' : '');
+async function reloadFeed() {
+  const p = {}, q = $('#mq'), l = $('#ml'), m = $('#mp');
+  if (q && q.value.trim()) p.q = q.value.trim(); if (l && l.value.trim()) p.loc = l.value.trim(); if (m && m.value) p.maxp = m.value;
+  FEED.params = p;
+  try {
+    const d = await api('GET', '/api/feed?' + new URLSearchParams(p)); FEED.posts = d.posts; FEED.more = d.more;
+    const box = $('#pfeed'); if (!box) return;
+    box.innerHTML = d.posts.length ? postsHtml(d.posts) : '<div class="card"><p class="empty">No fish matches your search. Try a different species or location.</p></div>'; $('#pmore').innerHTML = moreBtn();
+  } catch (e) { toast(e.message, true); }
+}
+/* comments */
+const cmItem = (c, pid) => `<div class="cm ${c.parent_id ? 'rep' : ''}" id="cm-${c.id}">${av({name: c.name, avatar: c.avatar}, 'sm')}<div class="cmb"><div class="cmbub"><b>${c.role === 'fisherfolk' ? `<a href="#/seller/${c.user_id}">${esc(c.name)}</a>` : esc(c.name)}</b>${c.is_owner ? ' <span class="cmtag">Seller</span>' : ''}<p>${esc(c.body)}</p></div>
+  <div class="cmact"><button type="button" class="lnk ${c.liked ? 'on' : ''}" data-act="likeCm" data-id="${c.id}">Like</button><button type="button" class="lnk" data-act="replyOpen" data-id="${pid}:${c.parent_id || c.id}:${esc(c.name)}">Reply</button>${agoTag('', c.created_at)}<span id="cml-${c.id}">${likeTxt(c.likes)}</span>${c.can_delete ? `<button type="button" class="lnk del" data-act="cmDel" data-id="${pid}:${c.id}">Delete</button>` : ''}</div></div></div>`;
+const cmForm = (pid, parent, ph) => `<form data-form="comment" class="cmform"><input type="hidden" name="post_id" value="${pid}"><input type="hidden" name="parent_id" value="${parent || ''}"><input name="body" maxlength="500" placeholder="${esc(ph || 'Write a comment…')}" autocomplete="off" required><button class="sm">Send</button></form>`;
+async function loadComments(pid) {
+  const rows = await api('GET', `/api/posts/${pid}/comments`), box = $('#cms-' + pid); if (!box) return;
+  const top = rows.filter(c => !c.parent_id);
+  box.innerHTML = (top.length ? top.map(c => `<div class="cthread">${cmItem(c, pid)}${rows.filter(r => r.parent_id === c.id).map(r => cmItem(r, pid)).join('')}<div class="rform" id="rf-${c.id}"></div></div>`).join('') : '<p class="fine" style="margin:6px 4px">No comments yet. Be the first to comment.</p>') + cmForm(pid, 0);
+  const cc = $('#cc-' + pid); if (cc) { cc.textContent = rows.length; cc.parentElement.lastChild.textContent = rows.length === 1 ? ' comment' : ' comments'; }
+}
+forms.comment = async d => { await api('POST', `/api/posts/${d.post_id}/comments`, {body: d.body, parent_id: d.parent_id || null}); await loadComments(d.post_id); };
+Object.assign(actions, {
+  async cmToggle(pid) { const b = $('#cms-' + pid); if (!b.hidden) { b.hidden = true; return; } b.hidden = false; await loadComments(pid); const i = b.querySelector('.cmform:last-child input[name=body]'); if (i) i.focus(); },
+  async likePost(pid) { const r = await api('POST', '/api/like', {type: 'post', id: pid}); $('#lk-' + pid).textContent = likeTxt(r.count); $('#lb-' + pid).classList.toggle('on', r.liked); },
+  async likeCm(id) { const r = await api('POST', '/api/like', {type: 'comment', id}); $('#cml-' + id).textContent = likeTxt(r.count); document.querySelector(`#cm-${id} [data-act=likeCm]`).classList.toggle('on', r.liked); },
+  async replyOpen(v) { const [pid, cid, ...nm] = v.split(':'), box = $('#rf-' + cid); if (!box) return; box.innerHTML = cmForm(pid, cid, 'Reply to ' + nm.join(':') + '…'); box.querySelector('input[name=body]').focus(); },
+  async cmDel(v) { const [pid, cid] = v.split(':'); if (!confirm('Delete this comment? Its replies will be deleted too.')) return; await api('DELETE', '/api/comments/' + cid); await loadComments(pid); },
+  async postDel(id) { if (!confirm('Delete this whole post and all the fish in it?')) return; await api('DELETE', '/api/posts/' + id); const e = $('#post-' + id); if (e) e.remove(); toast('Post deleted.'); },
+  async itemsAll(id) { const e = $('#pit-' + id); e.classList.toggle('collapsed'); document.querySelector(`[data-act=itemsAll][data-id="${id}"]`).textContent = e.classList.contains('collapsed') ? `Show all ${e.children.length} fish` : 'Show fewer'; },
+  async feedMore() {
+    const last = FEED.posts[FEED.posts.length - 1]; if (!last) return;
+    const d = await api('GET', '/api/feed?' + new URLSearchParams({...FEED.params, before: last.id})); FEED.posts.push(...d.posts); FEED.more = d.more;
+    $('#pfeed').insertAdjacentHTML('beforeend', d.posts.map(postCard).join('')); $('#pmore').innerHTML = moreBtn();
+  },
+  async notifyOn() {
+    if (!('Notification' in window)) return toast('This browser does not support alerts.', true);
+    const r = await Notification.requestPermission(); toast(r === 'granted' ? 'Alerts are on while FishMatch is open.' : 'Alerts were not allowed.', r !== 'granted'); render();
+  },
+  async notifAll() { await api('POST', '/api/notifications/read', {all: true}); render(); }
+});
+/* feed pages */
+priv.market = async function () {
+  FEED.params = {}; const d = await api('GET', '/api/feed'); FEED.posts = d.posts; FEED.more = d.more;
+  const composer = fisher() ? `<div class="card mkpost">${av(me, 'md')}<a class="fake" href="#/post">What fish do you have today, ${esc(me.name.split(' ')[0])}?</a><a class="btn" href="#/post">Post fish</a></div>` : '';
+  return {title: 'Browse fish', html: `<div class="feedcol">${composer}<div class="card" style="margin-bottom:18px"><div class="filters ffeed">${cb('id="mq" placeholder="Search fish, e.g. Tilapia" aria-label="Search fish"', 'SPECIES')}${cb('id="ml" placeholder="Search location" aria-label="Location"', 'PLACES')}<input id="mp" type="number" min="0" placeholder="Max price/kg" aria-label="Max price per kg"></div></div><div id="pfeed">${postsHtml(d.posts)}</div><div id="pmore">${moreBtn()}</div></div>`};
+};
+priv.viewpost = async function (id) {
+  const p = await api('GET', '/api/posts/' + encodeURIComponent(id)); FEED.posts = [p]; FEED.more = false;
+  return {title: 'Post', html: `<div class="feedcol"><div id="pfeed">${postCard(p)}</div><a class="link" href="#/market">Back to browse fish</a></div>`, after: () => actions.cmToggle(p.id)};
+};
+/* composer: one post, any number of fish, each with its own photos, kg and price */
+const COMP = {n: 0, items: {}};
+const _editListing = priv.post;
+const KIND_ICON = {message: '💬', comment: '💬', reply: '↩️', like: '👍', comment_like: '👍', order: '🛒', order_done: '✅', order_cancel: '⚠️', review: '⭐'};
+function itemCard(uid) {
+  const pcs = Object.entries(PREP).map(([k, v]) => `<label class="chk"><input type="checkbox" class="i-prep" value="${k}" ${k === 'whole' ? 'checked' : ''}> ${v}</label>`).join('');
+  return `<fieldset class="fs itemcard" data-u="${uid}"><legend>Fish <span class="inum"></span></legend><button type="button" class="sm del irm" data-act="itemDel" data-id="${uid}">Remove</button>
+    <span class="lbl2">Photos <small class="muted" id="pc-${uid}">0 / 6</small></span>
+    <div class="phbtns"><button type="button" class="sm" data-act="itemCam" data-id="${uid}">📷 Take photo</button><button type="button" class="sm" data-act="itemGal" data-id="${uid}">🖼️ Gallery</button></div>
+    <input type="file" id="cam-${uid}" class="itemfile" data-u="${uid}" accept="image/*" capture="environment" hidden><input type="file" id="gal-${uid}" class="itemfile" data-u="${uid}" accept="image/*" multiple hidden>
+    <div class="phgrid" id="pg-${uid}"></div>
+    <label>Species${cb('class="i-species" required placeholder="Tilapia"', 'SPECIES')}</label>
+    <div class="g"><label>Kg available<input type="number" class="i-qty" min="0.1" step="any" required></label><label>Price per kg (₱)<input type="number" class="i-price" min="1" step="any" required></label></div>
+    <div class="g"><label>Minimum order (kg, optional)<input type="number" class="i-min" min="0" step="any"></label><label>Freshness<select class="i-fresh"><option value="fresh">Fresh (caught today)</option><option value="good">Good</option><option value="fair">Fair</option></select></label></div>
+    <div class="g"><label>Source<select class="i-source"><option value="wild">Wild-caught</option><option value="farmed">Farm-raised</option></select></label><label>Caught or harvested<input type="datetime-local" class="i-caught" required max="${toLocalInput()}" value="${toLocalInput()}"></label></div>
+    <span class="lbl2">Preparation you offer</span><div class="chks">${pcs}</div>
+    <div id="tiers-${uid}" class="itiers"></div><button type="button" class="sm" data-act="itemTier" data-id="${uid}">+ Bulk discount (optional)</button>
+    <label style="margin-top:10px">Notes (optional)<input class="i-notes" maxlength="300" placeholder="Size, how it was kept"></label></fieldset>`;
+}
+function drawItemPhotos(uid) {
+  const it = COMP.items[uid], g = $('#pg-' + uid); if (!it || !g) return;
+  g.innerHTML = it.photos.map((u, i) => `<div class="ph ${i === 0 ? 'main' : ''}"><img src="${esc(u)}" alt="Photo ${i + 1}">${i === 0 ? '<span class="pmain">Main photo</span>' : ''}<div class="pbar"><button type="button" title="Make main photo" data-act="itemPhMain" data-id="${uid}:${i}">★</button><button type="button" title="Remove" data-act="itemPhDel" data-id="${uid}:${i}">✕</button></div></div>`).join('');
+  $('#pc-' + uid).textContent = it.photos.length + ' / 6';
+}
+const renumber = () => document.querySelectorAll('.itemcard .inum').forEach((e, i) => e.textContent = '#' + (i + 1));
+priv.post = async function (id) {
+  if (id) return _editListing.call(priv, id);
+  COMP.n = 0; COMP.items = {};
+  return {title: 'Post fish', html: `<div class="card form composer" style="max-width:760px"><form data-form="newpost"><div class="err-msg" id="err"></div>
+    <label>Caption (optional)<textarea name="caption" rows="2" maxlength="500" placeholder="Example: Huli ngayong umaga, sariwa pa lahat!"></textarea></label>
+    <div class="g"><label>Location${cb(`name="location" required value="${esc(me.location)}"`, 'PLACES')}</label><label>Delivery<select name="delivery"><option value="pickup">Buyer picks up</option><option value="delivery">I can deliver</option><option value="both">Pickup or delivery</option></select></label></div>
+    <p class="fine">Add every fish you have. Each fish gets its own photos, kg and price, so buyers see them separately. There is no limit.</p>
+    <div id="items"></div><button type="button" class="sm" data-act="itemAdd" style="margin-bottom:14px">+ Add another fish</button><br><button class="btn">Post</button></form></div>`, after: () => actions.itemAdd()};
+};
+forms.newpost = async d => {
+  const cards = [...document.querySelectorAll('.itemcard')]; if (!cards.length) throw new Error('Add at least one fish.');
+  const items = cards.map((c, n) => {
+    const v = s => c.querySelector(s).value, caught = v('.i-caught');
+    const it = {species: v('.i-species'), quantity_kg: v('.i-qty'), price_per_kg: v('.i-price'), min_order_kg: v('.i-min'), freshness: v('.i-fresh'), source: v('.i-source'), notes: v('.i-notes'),
+      caught_at: caught ? new Date(caught).toISOString() : '', catch_date: caught ? caught.slice(0, 10) : '', prep_options: [...c.querySelectorAll('.i-prep:checked')].map(x => x.value),
+      bulk_tiers: [...c.querySelectorAll('.tier')].map(r => ({min_kg: r.querySelector('.t-min').value, mode: r.querySelector('.t-mode').value, value: r.querySelector('.t-val').value})).filter(t => t.min_kg || t.value),
+      photos: COMP.items[c.dataset.u].photos.slice()};
+    if (!it.prep_options.length) throw new Error(`Fish #${n + 1}: choose at least one preparation option (Whole is the simplest).`);
+    return it;
+  });
+  const r = await api('POST', '/api/posts', {caption: d.caption, location: d.location, delivery: d.delivery, items});
+  toast(`Posted ${r.items} fish.`); go('#/market');
+};
+Object.assign(actions, {
+  async itemAdd() { const uid = ++COMP.n; COMP.items[uid] = {photos: []}; $('#items').insertAdjacentHTML('beforeend', itemCard(uid)); drawItemPhotos(uid); renumber(); if (uid > 1) $('#items').lastElementChild.scrollIntoView({behavior: 'smooth', block: 'start'}); },
+  async itemDel(uid) { if (document.querySelectorAll('.itemcard').length < 2) return toast('A post needs at least one fish.', true); document.querySelector(`.itemcard[data-u="${uid}"]`).remove(); delete COMP.items[uid]; renumber(); },
+  async itemCam(uid) { $('#cam-' + uid).click(); }, async itemGal(uid) { $('#gal-' + uid).click(); },
+  async itemTier(uid) { $('#tiers-' + uid).insertAdjacentHTML('beforeend', tierRow()); },
+  async itemPhDel(v) { const [u, i] = v.split(':'); COMP.items[u].photos.splice(+i, 1); drawItemPhotos(u); },
+  async itemPhMain(v) { const [u, i] = v.split(':'), a = COMP.items[u].photos; a.unshift(a.splice(+i, 1)[0]); drawItemPhotos(u); }
+});
+document.addEventListener('change', async e => {
+  const t = e.target; if (!t.classList || !t.classList.contains('itemfile') || !t.files.length) return;
+  const uid = t.dataset.u, it = COMP.items[uid]; if (!it) return;
+  try {
+    for (const f of [...t.files]) { if (it.photos.length >= 6) { toast('Up to 6 photos for each fish.', true); break; } toast('Uploading photo…'); it.photos.push(await uploadImage(f)); }
+    drawItemPhotos(uid); toast('Photo added.');
+  } catch (err) { toast(err.message, true); }
+  t.value = '';
+});
+/* notifications: bell, badges, toast when something new arrives */
+priv.notifications = async function () {
+  const d = await api('GET', '/api/notifications'), canAsk = 'Notification' in window && Notification.permission === 'default';
+  return {title: 'Notifications', html: `<div class="card"><div class="lhead"><span class="fine" style="margin:0">${d.unread ? d.unread + ' unread' : 'All caught up'}</span><span>${canAsk ? '<button type="button" class="sm" data-act="notifyOn">Turn on alerts</button> ' : ''}${d.unread ? '<button type="button" class="sm" data-act="notifAll">Mark all as read</button>' : ''}</span></div>
+    ${d.items.length ? d.items.map(n => `<a class="nrow ${n.is_read ? '' : 'unread'}" href="${esc(n.link || '#/dashboard')}" data-nid="${n.id}"><span class="nic">${KIND_ICON[n.kind] || '🔔'}</span><span class="ntx">${esc(n.text)}<small>${agoTag('', n.created_at)}</small></span>${n.is_read ? '' : '<i class="ndot"></i>'}</a>`).join('') : '<p class="empty">No notifications yet. You will see messages, comments, likes and orders here.</p>'}</div>`};
+};
+document.addEventListener('click', e => { const a = e.target.closest && e.target.closest('a[data-nid]'); if (a) api('POST', '/api/notifications/read', {id: a.dataset.nid}).catch(() => {}); });
+const UNREAD = {last: null, timer: null};
+function setBadge(kind, n) { document.querySelectorAll(`[data-badge="${kind}"]`).forEach(el => { el.textContent = n > 99 ? '99+' : n; el.hidden = !n; }); }
+function desktopNotify(n) {
+  try {
+    if (!('Notification' in window) || Notification.permission !== 'granted' || !document.hidden) return;
+    const opts = {body: n.text, icon: '/icon-192.png', tag: 'fm-' + n.id};
+    if (navigator.serviceWorker && navigator.serviceWorker.ready) navigator.serviceWorker.ready.then(r => r.showNotification('FishMatch', opts)).catch(() => new Notification('FishMatch', opts)); else new Notification('FishMatch', opts);
+  } catch (e) {}
+}
+async function pollUnread() {
+  if (!me) { UNREAD.last = null; return; }
+  try {
+    const u = await api('GET', '/api/unread'), total = u.notifications + u.messages;
+    setBadge('bell', u.notifications); setBadge('messages', u.messages);
+    document.title = (total ? `(${total}) ` : '') + 'FishMatch';
+    const id = u.latest ? u.latest.id : 0;
+    if (UNREAD.last !== null && id > UNREAD.last) { toast('🔔 ' + u.latest.text); desktopNotify(u.latest); }
+    UNREAD.last = id;
+  } catch (e) { /* next poll tries again */ }
+}
+function startUnreadPoll() { if (!UNREAD.timer) UNREAD.timer = setInterval(pollUnread, 8000); }
+document.addEventListener('visibilitychange', () => { if (!document.hidden) pollUnread(); });
