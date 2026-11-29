@@ -39,18 +39,17 @@ def summary(seller_id):
 
 def seller_profile(user, sid):
     s = db.fetch_one("SELECT id,name,location,bio,avatar,created_at,role,banned FROM users WHERE id=?", (int(sid),))
-    if not s or s["role"] != "fisherfolk" or s["banned"]:
-        raise LookupError("Seller not found.")
-    s.pop("role"), s.pop("banned")
+    if not s or s["banned"]:
+        raise LookupError("Profile not found.")
+    s.pop("banned")  # buyers and sellers both have a public profile; no email or phone is included
     s.update(summary(s["id"]))
     s["reviews"] = db.fetch_all(
-        "SELECT r.rating, r.comment, r.created_at, u.name AS buyer_name, u.avatar AS buyer_avatar FROM reviews r JOIN users u ON u.id=r.buyer_id "
+        "SELECT r.rating, r.comment, r.created_at, r.buyer_id, u.name AS buyer_name, u.avatar AS buyer_avatar FROM reviews r JOIN users u ON u.id=r.buyer_id "
         "WHERE r.seller_id=? ORDER BY r.id DESC LIMIT 100", (s["id"],))
     s["stars"] = {str(i): db.fetch_one("SELECT COUNT(*) AS n FROM reviews WHERE seller_id=? AND rating=?", (s["id"], i))["n"] for i in (5, 4, 3, 2, 1)}
     s["listings"] = db.fetch_all("SELECT id,species,price_per_kg,quantity_kg,photo,caught_at,catch_date FROM fish_listings WHERE owner_id=? AND status='active' ORDER BY id DESC LIMIT 12", (s["id"],))
-    chat = None
-    if user["role"] == "buyer":  # a buyer can message a seller once they have an order together
-        row = db.fetch_one("SELECT id FROM orders WHERE buyer_id=? AND seller_id=? ORDER BY id DESC", (user["id"], s["id"]))
-        chat = row["id"] if row else None
+    row = db.fetch_one("SELECT id FROM orders WHERE (buyer_id=? AND seller_id=?) OR (seller_id=? AND buyer_id=?) ORDER BY id DESC",
+                       (user["id"], s["id"], user["id"], s["id"]))  # chat needs an order between the two
+    chat = row["id"] if row else None
     s["chat_order_id"] = chat
     return s
