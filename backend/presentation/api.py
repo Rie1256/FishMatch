@@ -342,6 +342,11 @@ def _notifs_read(c):
     return 200, notifications.mark_read(c.user, c.body)
 
 
+@route("DELETE", r"/api/notifications/(\d+)")
+def _notif_delete(c):
+    return 200, notifications.delete(c.user, c.args[0])
+
+
 @route("GET", "/api/unread")
 def _unread(c):
     return 200, notifications.unread(c.user)
