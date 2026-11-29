@@ -13,7 +13,7 @@ SOURCES = ("wild", "farmed")
 DELIVERY = ("pickup", "delivery", "both")
 
 
-MAX_PHOTOS = 6
+MAX_PHOTOS = 100
 
 
 def _photos(user, d, old=None):
