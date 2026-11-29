@@ -131,12 +131,12 @@ NEW_LISTING_COLUMNS = [("photo", "TEXT DEFAULT ''"), ("source", "TEXT NOT NULL D
                        ("photos", "TEXT NOT NULL DEFAULT '[]'"), ("post_id", "INTEGER")]
 
 NEW_ORDER_COLUMNS = [("prep", "TEXT NOT NULL DEFAULT 'whole'"), ("regular_total", "REAL NOT NULL DEFAULT 0"),
-                     ("discount", "REAL NOT NULL DEFAULT 0")]
+                     ("discount", "REAL NOT NULL DEFAULT 0"), ("accepted", "INTEGER NOT NULL DEFAULT 0")]
 
 
 NEW_USER_COLUMNS = [("avatar", "TEXT DEFAULT ''"), ("bio", "TEXT DEFAULT ''"), ("has_password", "INTEGER NOT NULL DEFAULT 1"),
                     ("banned", "INTEGER NOT NULL DEFAULT 0"), ("ban_reason", "TEXT DEFAULT ''"), ("is_admin", "INTEGER NOT NULL DEFAULT 0"),
-                    ("history_days", "INTEGER NOT NULL DEFAULT 30")]
+                    ("history_days", "INTEGER NOT NULL DEFAULT 30"), ("verified", "INTEGER NOT NULL DEFAULT 0")]
 
 
 def init_db():
