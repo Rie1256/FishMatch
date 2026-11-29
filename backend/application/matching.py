@@ -4,7 +4,9 @@
 Score out of 100 = species 40 + price 25 + quantity 15 + location 10 + freshness 10.
 A listing must be the requested species and score at least MIN_SCORE.
 """
+from application import notifications
 from data_access import buyer_repo, fish_repo, match_repo
+from database import db
 
 WEIGHTS = {"species": 40, "price": 25, "quantity": 15, "location": 10, "freshness": 10}
 MIN_SCORE = 50
@@ -42,7 +44,12 @@ def _match_requirement(req, listings):
         s, _ = score_listing(req, l)
         if s >= MIN_SCORE:
             pairs.append((l["id"], s))
+    before = set(r["listing_id"] for r in db.fetch_all("SELECT listing_id FROM match_results WHERE requirement_id=?", (req["id"],)))
     match_repo.replace_for_requirement(req["id"], req["buyer_id"], pairs)
+    owners = {l["id"]: l["owner_id"] for l in listings}
+    for lid, _score in pairs:
+        if lid not in before:  # tell the buyer once about each new matching fish
+            notifications.push(req["buyer_id"], "order", owners[lid], "New %s matches your requirement." % req["species"], "#/listing/%d" % lid)
     return len(pairs)
 
 
