@@ -108,7 +108,12 @@ def finish(user, oid, action):
         raise LookupError("Order not found.")
     if o["status"] != "reserved":
         raise ValueError("This order is already %s." % o["status"])
-    if action == "complete":
+    if action == "accept":
+        if user["id"] != o["seller_id"]:
+            raise auth.Forbidden("Only the seller can accept an order.")
+        db.execute("UPDATE orders SET accepted=1 WHERE id=?", (o["id"],))
+        notifications.push(o["buyer_id"], "order_done", user, "%s accepted your order of %s." % (user["name"], o["species"]), "#/history")
+    elif action == "complete":
         if user["id"] != o["seller_id"]:
             raise auth.Forbidden("Only the seller can mark an order as completed.")
         db.execute("UPDATE orders SET status='completed' WHERE id=?", (o["id"],))
@@ -117,5 +122,6 @@ def finish(user, oid, action):
         db.transaction([("UPDATE orders SET status='cancelled' WHERE id=?", (o["id"],)),
                         ("UPDATE fish_listings SET quantity_kg=ROUND(quantity_kg+?,2), status='active' WHERE id=? AND status IN ('active','sold')", (o["quantity_kg"], o["listing_id"]))])
         other = o["buyer_id"] if user["id"] == o["seller_id"] else o["seller_id"]
-        notifications.push(other, "order_cancel", user, "%s cancelled the order for %s" % (user["name"], o["species"]), "#/history")
+        word = "declined" if user["id"] == o["seller_id"] and not o["accepted"] else "cancelled"
+        notifications.push(other, "order_cancel", user, "%s %s the order for %s" % (user["name"], word, o["species"]), "#/history")
     return {"ok": True}

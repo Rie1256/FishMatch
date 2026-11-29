@@ -43,7 +43,7 @@ def feed(user, q=None):
     if q.get("seller"):
         where.append("p.owner_id=?"); args.append(_int(q["seller"], "seller"))
     rows = db.fetch_all(
-        "SELECT p.id, p.owner_id, p.caption, p.created_at, u.name AS owner_name, u.avatar AS owner_avatar, u.location AS owner_location, "
+        "SELECT p.id, p.owner_id, p.caption, p.created_at, u.name AS owner_name, u.avatar AS owner_avatar, u.location AS owner_location, u.verified AS owner_verified, "
         "(SELECT ROUND(AVG(rating),1) FROM reviews WHERE seller_id=p.owner_id) AS owner_rating, "
         "(SELECT COUNT(*) FROM reviews WHERE seller_id=p.owner_id) AS owner_reviews, "
         "(SELECT COUNT(*) FROM likes WHERE target_type='post' AND target_id=p.id) AS likes, "
