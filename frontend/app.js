@@ -163,7 +163,7 @@ function drawPhotos() {
   const g = $('#phgrid'); if (!g) return;
   g.innerHTML = PH.list.map((u, i) => `<div class="ph ${i === 0 ? 'main' : ''}"><img src="${esc(u)}" alt="Photo ${i + 1}">${i === 0 ? '<span class="pmain">Main photo</span>' : ''}
     <div class="pbar"><button type="button" title="Make main photo" data-act="phMain" data-id="${i}">★</button><button type="button" title="Move left" data-act="phLeft" data-id="${i}">←</button><button type="button" title="Move right" data-act="phRight" data-id="${i}">→</button><button type="button" title="Replace" data-act="phRep" data-id="${i}">⟳</button><button type="button" title="Remove" data-act="phDel" data-id="${i}">✕</button></div></div>`).join('') || '<p class="empty" style="padding:6px 0">No photos yet. Take a photo or choose from your gallery.</p>';
-  $('#phcount').textContent = PH.list.length + ' / 6';
+  $('#phcount').textContent = PH.list.length + ' photos';
 }
 
 
@@ -374,7 +374,7 @@ const priv = {
     <span class="lbl2">Photos of your fish <small id="phcount" class="muted"></small></span>
     <div class="drop2"><div class="phbtns"><button type="button" class="sm" data-act="phCam">📷 Take photo</button><button type="button" class="sm" data-act="phGal">🖼️ Choose from gallery</button></div>
       <input type="file" id="phCam" accept="image/*" capture="environment" hidden><input type="file" id="phGal" accept="image/*" multiple hidden><input type="file" id="phRep" accept="image/*" hidden>
-      <div id="phgrid" class="phgrid"></div><small>Up to 6 photos. The first one is the main photo buyers see in Browse fish. Photos are shrunk automatically.</small></div>
+      <div id="phgrid" class="phgrid"></div><small>Add as many photos as you like. The first one is the main photo buyers see in Browse fish. Photos are shrunk automatically.</small></div>
     <label>Species${cb(`name="species" required placeholder="Tilapia" value="${esc(l.species)}"`, 'SPECIES')}</label>
     <div class="g"><label>Quantity available (kg)<input type="number" name="quantity_kg" min="1" step="any" required value="${esc(l.quantity_kg)}"></label><label>Regular price per kg (₱)<input type="number" name="price_per_kg" min="1" step="any" required value="${esc(l.price_per_kg)}"></label></div>
     <div class="g"><label>Minimum order (kg, optional)<input type="number" name="min_order_kg" min="0" step="any" value="${l.min_order_kg ? esc(l.min_order_kg) : ''}"></label><label>Location${cb(`name="location" required value="${esc(l.location)}"`, 'PLACES')}</label></div>
@@ -948,8 +948,7 @@ document.addEventListener('change', async e => {
   if (id === 'phCam' || id === 'phGal' || id === 'phRep') {
     try {
       for (const f of [...files]) {
-        if (id !== 'phRep' && PH.list.length >= 6) { toast('You can add up to 6 photos.', true); break; }
-        toast('Uploading photo…');
+                toast('Uploading photo…');
         const url = await uploadImage(f);
         if (id === 'phRep' && PH.rep >= 0) PH.list[PH.rep] = url; else PH.list.push(url);
       }
@@ -977,13 +976,20 @@ function itemTile(l, mine) {
     <div>${agoTag('Caught', l.caught_at || l.catch_date, 'caught')}</div>
     ${mine ? `<a class="sm pbuy" href="#/post/${l.id}">Edit</a>` : sold ? '' : `<a class="sm pbuy" href="#/listing/${l.id}">${fisher() ? 'View' : 'Buy'}</a>`}</div></div>`;
 }
+/* photo collage: 2 on top, 3 below, "+N" for the rest */
+function collage(items) {
+  const all = items.flatMap(l => (l.photos || []).map(u => ({u, id: l.id, name: l.species}))), n = all.length;
+  if (!n) return '';
+  return `<div class="collage c${Math.min(n, 5)}">${all.slice(0, 5).map((x, i) => `<a href="#/listing/${x.id}"><img src="${esc(x.u)}" alt="${esc(x.name)}" loading="lazy">${i === 4 && n > 5 ? `<span>+${n - 5}</span>` : ''}</a>`).join('')}</div>`;
+}
 function postCard(p) {
   const loc = p.items[0] ? p.items[0].location : p.owner_location, n = p.items.length;
   return `<article class="post card" id="post-${p.id}">
     <header class="phd">${av({name: p.owner_name, avatar: p.owner_avatar}, 'md')}<div class="phn"><a href="#/seller/${p.owner_id}"><b>${esc(p.owner_name)}</b></a>${p.owner_reviews ? `<span class="prate">${stars(p.owner_rating)} <small style="display:inline">${p.owner_rating} (${p.owner_reviews})</small></span>` : '<span class="prate"><small style="display:inline">No reviews yet</small></span>'}<small>${esc(loc)} · ${agoTag('', p.created_at)}</small></div>
     ${p.mine || me.is_admin ? `<button type="button" class="sm del" data-act="postDel" data-id="${p.id}">Delete</button>` : ''}</header>
     ${p.caption ? `<p class="pcap">${esc(p.caption)}</p>` : ''}
-    <div class="pitems ${n > 6 ? 'collapsed' : ''}" id="pit-${p.id}">${p.items.map(l => itemTile(l, p.mine)).join('')}</div>
+    ${collage(p.items)}
+    <div class="pitems ${n === 1 && p.items[0].photos && p.items[0].photos.length ? 'solo' : ''} ${n > 6 ? 'collapsed' : ''}" id="pit-${p.id}">${p.items.map(l => itemTile(l, p.mine)).join('')}</div>
     ${n > 6 ? `<button type="button" class="sm pall" data-act="itemsAll" data-id="${p.id}">Show all ${n} fish</button>` : ''}
     <div class="pstat"><span id="lk-${p.id}">${likeTxt(p.likes)}</span><button type="button" class="lnk" data-act="cmToggle" data-id="${p.id}"><span id="cc-${p.id}">${p.comments}</span> ${p.comments === 1 ? 'comment' : 'comments'}</button></div>
     <div class="pact"><button type="button" class="pa ${p.liked ? 'on' : ''}" id="lb-${p.id}" data-act="likePost" data-id="${p.id}">👍 Like</button><button type="button" class="pa" data-act="cmToggle" data-id="${p.id}">💬 Comment</button></div>
@@ -1048,7 +1054,7 @@ const KIND_ICON = {message: '💬', comment: '💬', reply: '↩️', like: '�
 function itemCard(uid) {
   const pcs = Object.entries(PREP).map(([k, v]) => `<label class="chk"><input type="checkbox" class="i-prep" value="${k}" ${k === 'whole' ? 'checked' : ''}> ${v}</label>`).join('');
   return `<fieldset class="fs itemcard" data-u="${uid}"><legend>Fish <span class="inum"></span></legend><button type="button" class="sm del irm" data-act="itemDel" data-id="${uid}">Remove</button>
-    <span class="lbl2">Photos <small class="muted" id="pc-${uid}">0 / 6</small></span>
+    <span class="lbl2">Photos <small class="muted" id="pc-${uid}">0 photos</small></span>
     <div class="phbtns"><button type="button" class="sm" data-act="itemCam" data-id="${uid}">📷 Take photo</button><button type="button" class="sm" data-act="itemGal" data-id="${uid}">🖼️ Gallery</button></div>
     <input type="file" id="cam-${uid}" class="itemfile" data-u="${uid}" accept="image/*" capture="environment" hidden><input type="file" id="gal-${uid}" class="itemfile" data-u="${uid}" accept="image/*" multiple hidden>
     <div class="phgrid" id="pg-${uid}"></div>
@@ -1063,7 +1069,7 @@ function itemCard(uid) {
 function drawItemPhotos(uid) {
   const it = COMP.items[uid], g = $('#pg-' + uid); if (!it || !g) return;
   g.innerHTML = it.photos.map((u, i) => `<div class="ph ${i === 0 ? 'main' : ''}"><img src="${esc(u)}" alt="Photo ${i + 1}">${i === 0 ? '<span class="pmain">Main photo</span>' : ''}<div class="pbar"><button type="button" title="Make main photo" data-act="itemPhMain" data-id="${uid}:${i}">★</button><button type="button" title="Remove" data-act="itemPhDel" data-id="${uid}:${i}">✕</button></div></div>`).join('');
-  $('#pc-' + uid).textContent = it.photos.length + ' / 6';
+  $('#pc-' + uid).textContent = it.photos.length + ' photos';
 }
 const renumber = () => document.querySelectorAll('.itemcard .inum').forEach((e, i) => e.textContent = '#' + (i + 1));
 priv.post = async function (id) {
@@ -1101,7 +1107,7 @@ document.addEventListener('change', async e => {
   const t = e.target; if (!t.classList || !t.classList.contains('itemfile') || !t.files.length) return;
   const uid = t.dataset.u, it = COMP.items[uid]; if (!it) return;
   try {
-    for (const f of [...t.files]) { if (it.photos.length >= 6) { toast('Up to 6 photos for each fish.', true); break; } toast('Uploading photo…'); it.photos.push(await uploadImage(f)); }
+    for (const f of [...t.files]) { toast('Uploading photo…'); it.photos.push(await uploadImage(f)); }
     drawItemPhotos(uid); toast('Photo added.');
   } catch (err) { toast(err.message, true); }
   t.value = '';
