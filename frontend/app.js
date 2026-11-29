@@ -103,6 +103,70 @@ const kg = n => Number(n).toLocaleString('en-PH', {maximumFractionDigits: 1}) + 
 const cap = s => s.charAt(0).toUpperCase() + s.slice(1);
 let me;
 
+/* ---------- v2 helpers: preparation, bulk price, "caught x ago", stars, photo upload ---------- */
+const PREP = {whole: 'Whole (As Caught)', scaled: 'Scaled & Gutted (Linis na)', sliced: 'Sliced'};
+const sqlIso = s => String(s || '').includes('T') ? s : String(s || '').replace(' ', 'T') + 'Z';  // database times are UTC
+function agoText(pre, iso) {
+  const t = new Date(sqlIso(iso)); if (isNaN(t)) return '';
+  const m = Math.max(0, Math.floor((Date.now() - t) / 60000));
+  const n = (v, u) => v + ' ' + u + (v === 1 ? '' : 's') + ' ago';
+  return pre + ' ' + (m < 1 ? 'just now' : m < 60 ? n(m, 'minute') : m < 1440 ? n(Math.floor(m / 60), 'hour') : n(Math.floor(m / 1440), 'day'));
+}
+const agoTag = (pre, iso, cls = '') => iso ? `<span class="ago ${cls}" data-ago="${esc(iso)}" data-pre="${pre}" title="${esc(new Date(sqlIso(iso)).toLocaleString('en-PH'))}">${agoText(pre, iso)}</span>` : '';
+setInterval(() => document.querySelectorAll('[data-ago]').forEach(e => { e.textContent = agoText(e.dataset.pre, e.dataset.ago); }), 30000);  // keeps the times live
+const stars = (n, size = '') => `<span class="stars ${size}" aria-label="${n} out of 5 stars">${[1, 2, 3, 4, 5].map(i => `<i class="${n >= i - 0.25 ? 'on' : n >= i - 0.75 ? 'half' : ''}">★</i>`).join('')}</span>`;
+const rated = (avg, count) => count ? `${stars(avg)} <b>${avg}</b> <small>(${count} ${count === 1 ? 'review' : 'reviews'})</small>` : '<small class="muted">No reviews yet</small>';
+const fmtTime = s => new Date(sqlIso(s)).toLocaleString('en-PH', {month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit'});
+const toLocalInput = iso => { const d = new Date(iso || Date.now()); d.setMinutes(d.getMinutes() - d.getTimezoneOffset()); return d.toISOString().slice(0, 16); };
+
+/* same rule as backend/application/pricing.py (the server recalculates the real price when you buy) */
+function quoteJS(price, tiers, k) {
+  const regular = Math.round(k * price * 100) / 100;
+  let best = regular, hit = null;
+  (tiers || []).forEach(t => {
+    if (k + 1e-9 < t.min_kg) return;
+    let total = Math.round(k * (t.mode === 'per_kg' ? t.value : t.value / t.min_kg) * 100) / 100;
+    if (t.mode === 'total' && Math.abs(k - t.min_kg) < 1e-9) total = t.value;
+    if (total < best) { best = total; hit = t; }
+  });
+  return {regular, total: best, save: Math.round((regular - best) * 100) / 100, per_kg: k ? Math.round(best / k * 100) / 100 : price, tier: hit};
+}
+const tierText = t => t.mode === 'per_kg' ? `${kg(t.min_kg)} and above: ${peso(t.value)} per kg` : `${kg(t.min_kg)}: ${peso(t.value)} total (${peso(t.value / t.min_kg)} per kg)`;
+
+/* photos: shrink on the phone first, then upload as a real file. The database only stores the link. */
+function shrink(file, max, q) {
+  return new Promise((res, rej) => {
+    if (!file.type.startsWith('image/')) return rej(new Error('Choose an image file.'));
+    const fr = new FileReader();
+    fr.onerror = () => rej(new Error('Could not read that photo.'));
+    fr.onload = () => {
+      const img = new Image();
+      img.onerror = () => rej(new Error('That image could not be opened.'));
+      img.onload = () => {
+        const k = Math.min(1, max / Math.max(img.width, img.height)), c = document.createElement('canvas');
+        c.width = Math.round(img.width * k); c.height = Math.round(img.height * k);
+        const x = c.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, c.width, c.height); x.drawImage(img, 0, 0, c.width, c.height);
+        let out = c.toDataURL('image/jpeg', q);
+        for (let qq = q; out.length > 700000 && qq > 0.4; qq -= 0.1) out = c.toDataURL('image/jpeg', qq);
+        res(out);
+      };
+      img.src = fr.result;
+    };
+    fr.readAsDataURL(file);
+  });
+}
+async function uploadImage(file, max = 1280, q = 0.78) { return (await api('POST', '/api/upload', {data: await shrink(file, max, q)})).url; }
+
+/* listing photo manager (Post fish page) */
+const PH = {list: [], rep: -1};
+function drawPhotos() {
+  const g = $('#phgrid'); if (!g) return;
+  g.innerHTML = PH.list.map((u, i) => `<div class="ph ${i === 0 ? 'main' : ''}"><img src="${esc(u)}" alt="Photo ${i + 1}">${i === 0 ? '<span class="pmain">Main photo</span>' : ''}
+    <div class="pbar"><button type="button" title="Make main photo" data-act="phMain" data-id="${i}">★</button><button type="button" title="Move left" data-act="phLeft" data-id="${i}">←</button><button type="button" title="Move right" data-act="phRight" data-id="${i}">→</button><button type="button" title="Replace" data-act="phRep" data-id="${i}">⟳</button><button type="button" title="Remove" data-act="phDel" data-id="${i}">✕</button></div></div>`).join('') || '<p class="empty" style="padding:6px 0">No photos yet. Take a photo or choose from your gallery.</p>';
+  $('#phcount').textContent = PH.list.length + ' / 6';
+}
+
+
 let TOKEN = '';  // login token: kept for this tab only, and sent with every request (does not depend on cookies)
 try { TOKEN = sessionStorage.getItem('fm_tok') || ''; } catch (e) {}
 function setToken(t) { TOKEN = t || ''; try { if (t) sessionStorage.setItem('fm_tok', t); else sessionStorage.removeItem('fm_tok'); } catch (e) {} }
@@ -227,11 +291,38 @@ const NAV = {
   buyer: [['dashboard', 'Dashboard', 'dashboard'], ['market', 'Browse fish', 'search'], ['requirement', 'Submit requirement', 'post'], ['requirements', 'Manage requirements', 'listings'], ['matches', 'Matching results', 'match'], ['profile', 'Profile', 'profile'], ['settings', 'Settings', 'sliders']]
 };
 const shell = (page, title, html, stat) => `<div class="app"><aside class="side"><a class="lgcard" href="#/dashboard"><img src="/logo-light.png" alt="FishMatch"></a>
-  ${[...NAV[me.role], ['history', 'History', 'listings'], ...(me.is_admin ? [['admin', 'Admin', 'profile']] : [])].map(([k, label, ic]) => `<a class="nav ${k === page ? 'on' : ''}" href="#/${k}">${ico(ic)}${label}</a>`).join('')}
+  ${[...NAV[me.role], ['history', 'History', 'listings'], ['messages', 'Messages', 'post'], ...(me.is_admin ? [['admin', 'Admin', 'profile']] : [])].map(([k, label, ic]) => `<a class="nav ${k === page ? 'on' : ''}" href="#/${k}">${ico(ic)}${label}</a>`).join('')}
   <div class="sp"></div><a class="sidepro" href="#/profile">${av(me)}<span>${esc(me.name)}<small>View profile</small></span></a><button class="nav" data-act="switcher">${ico('swap')}Switch account</button><button class="nav" data-act="logout">${ico('out')}Log out</button></aside>
   <main><div class="top"><h1>${title}</h1>${stat || ''}<a class="chip" href="#/profile">${av(me)}<div>${esc(me.name)}<small>${me.role === 'buyer' ? 'Fish buyer' : 'Fisherfolk'} · ${esc(me.location)}</small></div></a></div>${html}</main></div>`;
 
 const fisher = () => me.role === 'fisherfolk';
+let HIST_TAB = 'active';
+const CHAT = {oid: 0, last: 0, me: 0, timer: null};
+const msgHtml = m => `<div class="msg ${m.sender_id === CHAT.me ? 'mine' : ''}" data-mid="${m.id}"><p>${esc(m.body)}</p><small>${esc(fmtTime(m.created_at))}</small></div>`;
+async function pollChat() {
+  try {
+    const t = await api('GET', `/api/orders/${CHAT.oid}/messages?after=${CHAT.last}`), box = $('#msgs');
+    if (!box || !t.messages.length) return;
+    const atEnd = box.scrollHeight - box.scrollTop - box.clientHeight < 80;
+    const nm = $('#nomsg'); if (nm) nm.remove();
+    t.messages.forEach(m => { if (!box.querySelector(`[data-mid="${m.id}"]`)) box.insertAdjacentHTML('beforeend', msgHtml(m)); CHAT.last = Math.max(CHAT.last, m.id); });
+    if (atEnd) box.scrollTop = box.scrollHeight;
+  } catch (e) { /* ignore: next poll tries again */ }
+}
+const tierRow = t => `<div class="tier"><label>From (kg)<input type="number" class="t-min" min="0.1" step="any" value="${t && t.min_kg ? esc(t.min_kg) : ''}"></label>
+  <label>Discount type<select class="t-mode"><option value="per_kg" ${t && t.mode === 'per_kg' ? 'selected' : ''}>Price per kg</option><option value="total" ${t && t.mode === 'total' ? 'selected' : ''}>Fixed total for that kg</option></select></label>
+  <label>Price (₱)<input type="number" class="t-val" min="0.01" step="any" value="${t && t.value ? esc(t.value) : ''}"></label><button type="button" class="sm del" data-act="tierDel">✕</button></div>`;
+function updateQuote() {
+  const l = window._lst, q = $('#quote'), inp = $('#buyKg'); if (!l || !q || !inp) return;
+  const k = parseFloat(inp.value), btn = $('#buyBtn');
+  if (!(k > 0)) { q.innerHTML = '<small>Enter the kg to see your price.</small>'; btn.textContent = 'Buy now'; return; }
+  const r = quoteJS(l.price_per_kg, l.bulk_tiers, k);
+  const next = l.bulk_tiers.filter(t => t.min_kg > k).sort((a, b) => a.min_kg - b.min_kg)[0];
+  q.innerHTML = r.save > 0
+    ? `<div class="qrow"><span>Regular price</span><s>${peso(r.regular)}</s></div><div class="qrow"><span>Bulk price (${kg(k)})</span><b>${peso(r.total)}</b></div><div class="qrow save"><span>You save</span><b>${peso(r.save)}</b></div>`
+    : `<div class="qrow"><span>Price (${kg(k)} × ${peso(l.price_per_kg)})</span><b>${peso(r.total)}</b></div>${next ? `<small class="hint">Buy ${kg(next.min_kg)} or more to get a bulk price (${tierText(next)}).</small>` : ''}`;
+  btn.textContent = 'Buy now · ' + peso(r.total);
+}
 function matchTable(rows, searching) {
   if (!rows.length && searching) return '<p class="empty">No match fits your search.</p>';
   if (!rows.length) return fisher()
@@ -245,7 +336,7 @@ function matchTable(rows, searching) {
 /* ---------- private pages ---------- */
 const priv = {
   async dashboard() {
-    const [s, m, ords] = await Promise.all([api('GET', '/api/stats'), api('GET', '/api/matches'), api('GET', '/api/orders')]);
+    const [s, m, ords] = await Promise.all([api('GET', '/api/stats'), api('GET', '/api/matches'), api('GET', '/api/orders?view=stats')]);
     const f = fisher();
     const done = ords.filter(o => o.status === 'completed'), open = ords.filter(o => o.status === 'reserved');
     const doneTotal = done.reduce((a, o) => a + o.total, 0), openKg = open.reduce((a, o) => a + o.quantity_kg, 0);
@@ -273,25 +364,30 @@ const priv = {
     return {title: 'My Dashboard', html: `<div class="dwrap"><div class="dmain">${hero}${sum}${table}</div>${side}</div>`};
   },
   async post(id) {
-    let l = {species: '', quantity_kg: '', price_per_kg: '', min_order_kg: '', location: me.location, freshness: 'fresh', source: 'wild', delivery: 'pickup', catch_date: new Date().toISOString().slice(0, 10), notes: '', photo: ''};
+    let l = {species: '', quantity_kg: '', price_per_kg: '', min_order_kg: '', location: me.location, freshness: 'fresh', source: 'wild', delivery: 'pickup', caught_at: new Date().toISOString(), notes: '', photos: [], prep_options: ['whole'], bulk_tiers: []};
     if (id) l = await api('GET', '/api/listings/' + encodeURIComponent(id));
-    photoState.changed = false;
+    PH.list = (l.photos || []).slice(); PH.rep = -1;
     const opt = (cur, v, label) => `<option value="${v}" ${cur === v ? 'selected' : ''}>${label}</option>`;
-    return {title: id ? 'Edit listing' : 'Post fish', html: `<div class="card form" style="max-width:660px"><form data-form="post"><div class="err-msg" id="err"></div>
-    <input type="hidden" name="id" value="${id ? esc(id) : ''}"><input type="hidden" name="photo" id="photoVal" value="">
-    <span class="lbl2">Photo of your fish</span>
-    <div class="drop"><div id="prev">${l.photo ? `<img src="${esc(l.photo)}" alt="Fish photo">` : 'No photo yet'}</div>
-      <div><button type="button" class="sm" data-act="pickPhoto">Choose photo</button> <button type="button" class="sm del" data-act="rmPhoto">Remove</button>
-      <input type="file" id="photoFile" accept="image/*" hidden><small>Buyers trust listings with a clear photo. JPG, PNG or WebP.</small></div></div>
+    const pcs = Object.entries(PREP).map(([k, v]) => `<label class="chk"><input type="checkbox" name="prep_opt" value="${k}" ${(l.prep_options || ['whole']).includes(k) ? 'checked' : ''}> ${v}</label>`).join('');
+    return {title: id ? 'Edit listing' : 'Post fish', html: `<div class="card form" style="max-width:700px"><form data-form="post"><div class="err-msg" id="err"></div>
+    <input type="hidden" name="id" value="${id ? esc(id) : ''}">
+    <span class="lbl2">Photos of your fish <small id="phcount" class="muted"></small></span>
+    <div class="drop2"><div class="phbtns"><button type="button" class="sm" data-act="phCam">📷 Take photo</button><button type="button" class="sm" data-act="phGal">🖼️ Choose from gallery</button></div>
+      <input type="file" id="phCam" accept="image/*" capture="environment" hidden><input type="file" id="phGal" accept="image/*" multiple hidden><input type="file" id="phRep" accept="image/*" hidden>
+      <div id="phgrid" class="phgrid"></div><small>Up to 6 photos. The first one is the main photo buyers see in Browse fish. Photos are shrunk automatically.</small></div>
     <label>Species${cb(`name="species" required placeholder="Tilapia" value="${esc(l.species)}"`, 'SPECIES')}</label>
-    <div class="g"><label>Quantity available (kg)<input type="number" name="quantity_kg" min="1" step="any" required value="${esc(l.quantity_kg)}"></label><label>Price per kg (₱)<input type="number" name="price_per_kg" min="1" step="any" required value="${esc(l.price_per_kg)}"></label></div>
+    <div class="g"><label>Quantity available (kg)<input type="number" name="quantity_kg" min="1" step="any" required value="${esc(l.quantity_kg)}"></label><label>Regular price per kg (₱)<input type="number" name="price_per_kg" min="1" step="any" required value="${esc(l.price_per_kg)}"></label></div>
     <div class="g"><label>Minimum order (kg, optional)<input type="number" name="min_order_kg" min="0" step="any" value="${l.min_order_kg ? esc(l.min_order_kg) : ''}"></label><label>Location${cb(`name="location" required value="${esc(l.location)}"`, 'PLACES')}</label></div>
+    <fieldset class="fs"><legend>Fish preparation you offer</legend><p class="fine">Buyers can only choose what you tick here. Tick only <b>Whole</b> if you do not clean, scale or cut.</p>
+      <div class="chks">${pcs}</div><div class="phbtns"><button type="button" class="sm" data-act="prepWhole">Whole only</button><button type="button" class="sm" data-act="prepAll">All three</button></div></fieldset>
+    <fieldset class="fs"><legend>Bulk discounts (optional)</legend><p class="fine">Reward bigger orders. Pick a <b>price per kg</b> (e.g. 5 kg and above: ₱130/kg) or a <b>fixed total</b> (e.g. ₱420 for 5 kg). If there is none, the regular price is used.</p>
+      <div id="tiers">${(l.bulk_tiers || []).map(tierRow).join('')}</div><button type="button" class="sm" data-act="tierAdd">+ Add bulk discount</button></fieldset>
     <div class="g"><label>Freshness<select name="freshness">${opt(l.freshness, 'fresh', 'Fresh (caught today)')}${opt(l.freshness, 'good', 'Good')}${opt(l.freshness, 'fair', 'Fair')}</select></label>
       <label>Source<select name="source">${opt(l.source, 'wild', 'Wild-caught')}${opt(l.source, 'farmed', 'Farm-raised')}</select></label></div>
     <div class="g"><label>Delivery<select name="delivery">${opt(l.delivery, 'pickup', 'Buyer picks up')}${opt(l.delivery, 'delivery', 'I can deliver')}${opt(l.delivery, 'both', 'Pickup or delivery')}</select></label>
-      <label>Catch or harvest date<input type="date" name="catch_date" value="${esc(l.catch_date)}"></label></div>
+      <label>When was it caught or harvested?<input type="datetime-local" name="caught_at" required max="${toLocalInput()}" value="${toLocalInput(l.caught_at)}"></label></div>
     <label>Notes (optional)<textarea name="notes" rows="2" maxlength="300" placeholder="Size, how it was kept, best time to pick up">${esc(l.notes)}</textarea></label>
-    <button class="btn">${id ? 'Save changes' : 'Post fish'}</button> ${id ? '<a class="sm" href="#/listings">Cancel</a>' : ''}</form></div>`};
+    <button class="btn">${id ? 'Save changes' : 'Post fish'}</button> ${id ? '<a class="sm" href="#/listings">Cancel</a>' : ''}</form></div>`, after: drawPhotos};
   },
   async listings() {
     const rows = await api('GET', '/api/listings');
@@ -315,18 +411,65 @@ const priv = {
   },
   async listing(id) {
     const l = await api('GET', '/api/listings/' + encodeURIComponent(id));
+    window._lst = l; window._gal = l.photos || [];
     const dv = {pickup: 'Buyer picks up', delivery: 'Delivery available', both: 'Pickup or delivery'}[l.delivery] || '';
-    return {title: 'Fish listing details', html: `<div class="card feat" style="max-width:480px">${l.photo ? `<img class="dphoto" src="${esc(l.photo)}" alt="${esc(l.species)}">` : FISH}<h2>${esc(l.species)}</h2>
-      <div class="facts"><span>• ${kg(l.quantity_kg)} available</span><span>• ${peso(l.price_per_kg)} per kg</span><span>• ${esc(l.location)}</span><span>• ${cap(esc(l.freshness))}, caught ${esc(l.catch_date)}</span><span>• ${l.source === 'farmed' ? 'Farm-raised' : 'Wild-caught'}</span><span>• ${dv}</span>${l.min_order_kg > 0 ? `<span>• Minimum order ${kg(l.min_order_kg)}</span>` : ''}</div>
+    const gal = l.photos.length ? `<img class="dphoto" id="galMain" src="${esc(l.photos[0])}" alt="${esc(l.species)}">${l.photos.length > 1 ? `<div class="gthumbs">${l.photos.map((u, i) => `<button type="button" class="${i === 0 ? 'on' : ''}" data-act="galPick" data-id="${i}"><img src="${esc(u)}" alt="Photo ${i + 1}"></button>`).join('')}</div>` : ''}` : FISH;
+    const bulk = l.bulk_tiers.length ? `<div class="bulkbox"><b>Bulk discounts</b><ul>${l.bulk_tiers.map(t => `<li>${tierText(t)}</li>`).join('')}</ul><small>Regular price: ${peso(l.price_per_kg)} per kg</small></div>` : '';
+    const prepList = `<span>• Preparation: ${l.prep_options.map(k => PREP[k]).join(' · ')}</span>`;
+    const prepPick = l.prep_options.length === 1 ? `<input type="hidden" name="prep" value="${l.prep_options[0]}"><p class="fine">Preparation: <b>${PREP[l.prep_options[0]]}</b> (the seller does not offer cleaning or cutting)</p>`
+      : `<span class="lbl2">How should it be prepared?</span><div class="chks">${l.prep_options.map((k, i) => `<label class="chk"><input type="radio" name="prep" value="${k}" ${i === 0 ? 'checked' : ''} required> ${PREP[k]}</label>`).join('')}</div>`;
+    const buy = !fisher() ? (l.status === 'active' ? `<form class="buy" data-form="buy"><div class="err-msg" id="err"></div><input type="hidden" name="listing_id" value="${l.id}">${prepPick}
+        <label>How many kg do you want?<input name="kg" id="buyKg" type="number" step="0.1" min="${l.min_order_kg || 0.1}" max="${l.quantity_kg}" required></label>
+        <div id="quote" class="quote"><small>Enter the kg to see your price.</small></div><button class="btn" id="buyBtn">Buy now</button></form>` : '<p class="empty">This fish is sold out.</p>') : '';
+    const o = l.owner;
+    return {title: 'Fish listing details', html: `<div class="card feat" style="max-width:520px">${gal}<h2>${esc(l.species)}</h2>
+      <div class="agos">${agoTag('Caught', l.caught_at || l.catch_date, 'caught')}${l.updated_at ? agoTag('Listing updated', l.updated_at, 'upd') : ''}</div>
+      <div class="facts"><span>• ${kg(l.quantity_kg)} available</span><span>• ${peso(l.price_per_kg)} per kg</span><span>• ${esc(l.location)}</span><span>• ${cap(esc(l.freshness))}</span><span>• ${l.source === 'farmed' ? 'Farm-raised' : 'Wild-caught'}</span><span>• ${dv}</span>${prepList}${l.min_order_kg > 0 ? `<span>• Minimum order ${kg(l.min_order_kg)}</span>` : ''}</div>${bulk}
       ${l.notes ? `<p class="empty" style="text-align:left">${esc(l.notes)}</p>` : ''}
-      <div class="contact"><div class="crow">${av(l.owner, 'md')}<div><b>${esc(l.owner.name)}</b><small>${fisher() ? 'Your contact details' : 'Contact the fisherfolk'}</small></div></div>${l.owner.bio ? `<p class="obio">${esc(l.owner.bio)}</p>` : ''}${esc(l.owner.location)}<br>${esc(l.owner.phone)}<br>${esc(l.owner.email)}</div>
-      ${!fisher() ? (l.status === 'active' ? `<form class="buy" data-form="buy"><div class="err-msg" id="err"></div><input type="hidden" name="listing_id" value="${l.id}"><label>How many kg do you want?<input name="kg" type="number" step="0.1" min="${l.min_order_kg || 0.1}" max="${l.quantity_kg}" required></label><button class="btn">Buy now</button></form>` : '<p class="empty">This fish is sold out.</p>') : ''}
+      <div class="contact"><div class="crow">${av(o, 'md')}<div><b><a href="#/seller/${l.owner_id}">${esc(o.name)}</a></b><br>${rated(o.rating || 0, o.reviews || 0)}</div></div>${o.bio ? `<p class="obio">${esc(o.bio)}</p>` : ''}${esc(o.location)}<br>${esc(o.phone)}<br>${esc(o.email)}<br><a class="sm" style="margin-top:8px" href="#/seller/${l.owner_id}">Seller profile and reviews</a></div>
+      ${buy}
       ${!fisher() ? `<button type="button" class="sm del" data-act="reportUser" data-id="${l.owner_id}">Report this account</button>` : ''}
       <a class="link" href="#/${fisher() ? 'listings' : 'market'}">${fisher() ? 'Back to my listings' : 'Back to browse fish'}</a></div>`};
   },
   async history() {
-    const rows = await api('GET', '/api/orders'), st = {reserved: 'Reserved', completed: 'Completed', cancelled: 'Cancelled'};
-    return {title: fisher() ? 'Sales history' : 'Purchase history', html: `<div class="card">${rows.length ? `<div class="tw"><table><thead><tr><th>Date</th><th>Fish</th><th>Quantity</th><th>Total</th><th>${fisher() ? 'Buyer' : 'Seller'}</th><th>Status</th><th></th></tr></thead><tbody>${rows.map(o => `<tr><td>${esc(String(o.created_at).slice(0, 10))}</td><td>${esc(o.species)}</td><td>${kg(o.quantity_kg)}</td><td>${peso(o.total)}</td><td>${esc(o.other_name)}<br><small>${esc(o.other_phone)}</small></td><td><span class="badge">${st[o.status]}</span></td><td>${o.status === 'reserved' ? `${fisher() ? `<button type="button" class="sm" data-act="orderDone" data-id="${o.id}">Mark completed</button> ` : ''}<button type="button" class="sm del" data-act="orderCancel" data-id="${o.id}">Cancel</button>` : ''}</td></tr>`).join('')}</tbody></table></div>` : `<p class="empty">${fisher() ? 'No sales yet.' : 'You have not bought anything yet.'}</p>`}</div>`};
+    const all = await api('GET', '/api/orders?view=all'), st = {reserved: 'Reserved', completed: 'Completed', cancelled: 'Cancelled'};
+    const arch = all.filter(o => o.hist_state === 'archived'), act = all.filter(o => o.hist_state !== 'archived'), rows = HIST_TAB === 'archived' ? arch : act;
+    const tabs = `<div class="seg" role="tablist" style="margin-bottom:14px"><button type="button" role="tab" class="${HIST_TAB === 'active' ? 'on' : ''}" data-act="histTab" data-id="active">Active (${act.length})</button><button type="button" role="tab" class="${HIST_TAB === 'archived' ? 'on' : ''}" data-act="histTab" data-id="archived">Archived (${arch.length})</button></div>`;
+    const price = o => o.discount > 0 ? `<b>${peso(o.total)}</b><br><small><s>${peso(o.regular_total)}</s> saved ${peso(o.discount)}</small>` : peso(o.total);
+    const acts = o => [
+      o.status === 'reserved' && fisher() ? `<button type="button" class="sm" data-act="orderDone" data-id="${o.id}">Mark completed</button>` : '',
+      o.status === 'reserved' ? `<button type="button" class="sm del" data-act="orderCancel" data-id="${o.id}">Cancel</button>` : '',
+      `<a class="sm" href="#/chat/${o.id}">💬 Message</a>`,
+      !fisher() && o.status === 'completed' ? (o.my_rating ? `<span class="rev">${stars(o.my_rating)}</span>` : `<button type="button" class="sm" data-act="reviewAsk" data-id="${o.id}">★ Rate seller</button>`) : '',
+      o.status !== 'reserved' ? (o.hist_state === 'archived' ? `<button type="button" class="sm" data-act="unarchive" data-id="${o.id}">Unarchive</button>` : `<button type="button" class="sm" data-act="archive" data-id="${o.id}">Archive</button>`) : ''].join(' ');
+    const body = rows.length ? `<div class="tw"><table><thead><tr><th>Date</th><th>Fish</th><th>Preparation</th><th>Quantity</th><th>Total</th><th>${fisher() ? 'Buyer' : 'Seller'}</th><th>Status</th><th></th></tr></thead><tbody>${rows.map(o => `<tr><td>${esc(String(o.created_at).slice(0, 10))}</td><td>${esc(o.species)}</td><td>${esc(PREP[o.prep] || PREP.whole)}</td><td>${kg(o.quantity_kg)}</td><td>${price(o)}</td><td>${esc(o.other_name)}<br><small>${esc(o.other_phone)}</small></td><td><span class="badge">${st[o.status]}</span></td><td style="white-space:nowrap">${acts(o)}</td></tr>`).join('')}</tbody></table></div>`
+      : `<p class="empty">${HIST_TAB === 'archived' ? 'Nothing archived. Archive finished orders to tidy up your history.' : (fisher() ? 'No sales yet.' : 'You have not bought anything yet.')}</p>`;
+    return {title: fisher() ? 'Sales history' : 'Purchase history', html: `<div class="card">${tabs}${body}<p class="fine" style="margin-top:12px">Finished orders older than <b>${me.history_days || 30} days</b> move to Archived, and archived records are removed from your view after another ${me.history_days || 30} days. <a href="#/settings">Change history retention</a></p></div>`};
+  },
+  async seller(id) {
+    const s = await api('GET', '/api/sellers/' + encodeURIComponent(id));
+    const bars = [5, 4, 3, 2, 1].map(n => `<div class="bar"><span>${n}★</span><i><b style="width:${s.count ? Math.round(100 * s.stars[n] / s.count) : 0}%"></b></i><span>${s.stars[n]}</span></div>`).join('');
+    const revs = s.reviews.length ? s.reviews.map(r => `<div class="review"><div class="crow">${av({name: r.buyer_name, avatar: r.buyer_avatar}, 'sm')}<div><b>${esc(r.buyer_name)}</b><br>${stars(r.rating)} <small class="muted">${esc(String(r.created_at).slice(0, 10))}</small></div></div>${r.comment ? `<p>${esc(r.comment)}</p>` : ''}</div>`).join('') : '<p class="empty">No reviews yet. Buyers can rate this seller after a completed order.</p>';
+    const lst = s.listings.length ? `<div class="mgrid" style="margin-top:8px">${s.listings.map(l => `<a class="mcard" href="#/listing/${l.id}"><div class="mimg">${l.photo ? `<img src="${esc(l.photo)}" alt="" loading="lazy">` : FISH}</div><div class="mbody"><h3>${esc(l.species)}</h3><div class="mprice">${peso(l.price_per_kg)}<small> per kg</small></div><div class="mmeta">${agoTag('Caught', l.caught_at || l.catch_date)}</div></div></a>`).join('')}</div>` : '<p class="empty">No fish for sale right now.</p>';
+    return {title: 'Seller profile', html: `<div class="pgrid"><div class="card pcard"><div class="av xl">${avInner(s)}</div><h2>${esc(s.name)}</h2><span class="badge">Fisherfolk</span>
+      <div class="bigrate">${s.count ? `<b>${s.avg}</b> ${stars(s.avg, 'lg')}<div><small>${s.count} ${s.count === 1 ? 'review' : 'reviews'}</small></div>` : '<small class="muted">No reviews yet</small>'}</div>${s.count ? `<div class="bars">${bars}</div>` : ''}
+      <p class="pbio">${s.bio ? esc(s.bio) : 'This seller has not written anything about themselves yet.'}</p><ul class="pinfo"><li>${ico('pin')}${esc(s.location)}</li></ul>
+      ${s.chat_order_id ? `<a class="btn" href="#/chat/${s.chat_order_id}">💬 Message seller</a>` : (me.role === 'buyer' ? '<p class="fine">You can message this seller once you have an order with them.</p>' : '')}
+      <p class="since">Member since ${esc(String(s.created_at).slice(0, 10))}</p></div>
+      <div><div class="card"><h3 class="dh" style="margin-top:0">Ratings and reviews</h3>${revs}</div><div class="card" style="margin-top:18px"><h3 class="dh" style="margin-top:0">Fish for sale</h3>${lst}</div></div></div>`};
+  },
+  async messages() {
+    const rows = await api('GET', '/api/conversations'), st = {reserved: 'Open order', completed: 'Completed', cancelled: 'Cancelled'};
+    return {title: 'Messages', html: `<div class="card">${rows.length ? rows.map(c => `<a class="convo" href="#/chat/${c.order_id}">${av({name: c.other_name, avatar: c.other_avatar}, 'md')}<div class="ctxt"><b>${esc(c.other_name)}</b><small>${esc(c.species)} · ${kg(c.quantity_kg)} · ${st[c.status]}</small><span>${c.last_body ? esc(c.last_body.slice(0, 80)) : '<i>No messages yet. Say hello.</i>'}</span></div><small class="muted">${c.last_at ? esc(fmtTime(c.last_at)) : ''}</small></a>`).join('') : '<p class="empty">No conversations yet. A private chat opens for every order between a buyer and a seller.</p>'}</div>`};
+  },
+  async chat(id) {
+    const t = await api('GET', '/api/orders/' + encodeURIComponent(id) + '/messages');
+    CHAT.oid = id; CHAT.last = t.messages.length ? t.messages[t.messages.length - 1].id : 0; CHAT.me = t.me;
+    const o = t.other, st = {reserved: 'Open order', completed: 'Completed', cancelled: 'Cancelled'};
+    return {title: 'Messages', html: `<div class="card chat"><div class="chead">${av(o, 'md')}<div><b>${o.role === 'fisherfolk' ? `<a href="#/seller/${o.id}">${esc(o.name)}</a>` : esc(o.name)}</b><small>${esc(t.order.species)} · ${kg(t.order.quantity_kg)} · ${st[t.order.status]}</small></div><a class="sm" href="#/messages" style="margin-left:auto">All chats</a></div>
+      <div id="msgs" class="msgs">${t.messages.length ? t.messages.map(msgHtml).join('') : '<p class="empty" id="nomsg">No messages yet. This chat is private between you and ' + esc(o.name) + '.</p>'}</div>
+      <form data-form="send" class="cform"><div class="err-msg" id="err"></div><input name="body" maxlength="1000" placeholder="Type a message" autocomplete="off" required><button class="btn">Send</button></form></div>`,
+      after: () => { const m = $('#msgs'); if (m) m.scrollTop = m.scrollHeight; CHAT.timer = setInterval(pollChat, 4000); }};
   },
   async admin() {
     const rows = await api('GET', '/api/admin/users');
@@ -343,8 +486,8 @@ const priv = {
     <div class="card pcard"><div class="av xl" id="avPrev">${avInner(me)}</div>
       <h2>${esc(me.name)}</h2><span class="badge">${me.role === 'buyer' ? 'Fish buyer' : 'Fisherfolk'}</span>
       <p class="pbio">${me.bio ? esc(me.bio) : 'You have not written anything about yourself yet.'}</p>
-      <div class="pacts"><button type="button" class="sm" data-act="pickAvatar">Choose picture</button><button type="button" class="sm del" data-act="rmAvatar">Remove</button></div>
-      <input type="file" id="avFile" accept="image/*" hidden>
+      <div class="pacts"><button type="button" class="sm" data-act="pickAvatarCam">📷 Take photo</button><button type="button" class="sm" data-act="pickAvatar">🖼️ Choose from gallery</button><button type="button" class="sm del" data-act="rmAvatar">Remove</button></div>
+      <input type="file" id="avFile" accept="image/*" hidden><input type="file" id="avCam" accept="image/*" capture="user" hidden>
       <p class="phint">Pick a picture, then press <b>Save changes</b> to keep it.</p>
       <ul class="pinfo"><li>${ico('pin')}${esc(me.location)}</li><li>${ico('phone')}${esc(me.phone)}</li><li>${ico('mail')}${esc(me.email)}</li></ul>
       ${since ? `<p class="since">Member since ${esc(since)}</p>` : ''}</div>
@@ -360,6 +503,8 @@ const priv = {
     return {title: 'Settings', html: `<div class="sgrid">
     <div class="card"><h3 class="sh">Appearance</h3><p class="sp2">Choose how FishMatch looks on this device.</p>
       <div class="seg" role="radiogroup" aria-label="Theme">${[['light', 'Light', 'sun'], ['dark', 'Dark', 'moon'], ['auto', 'Match my device', 'monitor']].map(([v, l, i]) => `<button type="button" role="radio" aria-checked="${t === v}" class="${t === v ? 'on' : ''}" data-act="theme" data-id="${v}">${ico(i)}${l}</button>`).join('')}</div></div>
+    <div class="card"><h3 class="sh">History retention</h3><p class="sp2">How many days your order history stays in Active History. Finished orders older than this move to Archived, and archived records leave your view after the same number of days. Nothing is deleted from the other person's history. Default: 30 days.</p>
+      <form data-form="retention" class="rform"><div class="err-msg" id="err"></div><label>Keep history for (days)<input type="number" name="days" min="1" max="365" step="1" required value="${me.history_days || 30}"></label><button class="btn">Save</button></form></div>
     <div class="card"><h3 class="sh">Log in with fingerprint</h3><p class="sp2">Use your phone or laptop's fingerprint, face or PIN instead of typing a password. Your fingerprint never leaves your device. FishMatch only keeps a public key.</p>
       ${keys.length ? `<ul class="pklist">${keys.map(k => `<li>${ico('finger')}<div><b>${esc(k.label)}</b><small>Added ${esc(String(k.created_at).slice(0, 10))}${k.last_used ? ' · last used ' + esc(String(k.last_used).slice(0, 10)) : ''}</small></div><button type="button" class="sm del" data-act="passkeyDel" data-id="${k.id}">Remove</button></li>`).join('')}</ul>` : '<p class="empty" style="padding:8px 0">No fingerprint added yet.</p>'}
       ${passkeyOk() ? '<button type="button" class="btn" data-act="passkeyAdd">Add fingerprint on this device</button>' : '<p class="fine">This browser does not support fingerprint login.</p>'}
@@ -368,11 +513,23 @@ const priv = {
       <button type="button" class="btn red" data-act="deleteAsk">Delete my account</button></div></div>`};
   }
 };
-const ALLOWED = {fisherfolk: ['dashboard', 'post', 'listings', 'matches', 'profile', 'settings', 'listing'], buyer: ['dashboard', 'market', 'requirement', 'requirements', 'matches', 'profile', 'settings', 'listing']};
+const ALLOWED = {fisherfolk: ['dashboard', 'post', 'listings', 'matches', 'profile', 'settings', 'listing', 'seller', 'messages', 'chat'], buyer: ['dashboard', 'market', 'requirement', 'requirements', 'matches', 'profile', 'settings', 'listing', 'seller', 'messages', 'chat']};
 
 /* ---------- actions ---------- */
 const forms = {
-  async buy(d) { await api('POST', '/api/orders', d); toast('Order placed. The kg were taken off the listing.'); go('#/history'); },
+  async buy(d) {
+    const l = window._lst, k = parseFloat(d.kg), q = l ? quoteJS(l.price_per_kg, l.bulk_tiers, k) : null;
+    if (q && !confirm(`Confirm order: ${kg(k)} ${l.species} (${PREP[d.prep] || ''})\nTotal: ${peso(q.total)}${q.save > 0 ? ` (you save ${peso(q.save)})` : ''}`)) return;
+    const r = await api('POST', '/api/orders', d); toast(`Order placed: ${peso(r.total)}${r.discount > 0 ? ` (saved ${peso(r.discount)})` : ''}.`); go('#/history');
+  },
+  async review(d) { await api('POST', `/api/orders/${d.order_id}/review`, {rating: d.rating, comment: d.comment}); closeModal(); toast('Thank you for your review!'); render(); },
+  async retention(d) { const r = await api('PUT', '/api/settings/history', d); me.history_days = r.history_days; toast(`History will be kept for ${r.history_days} days.`); },
+  async send(d) {
+    const r = await api('POST', `/api/orders/${CHAT.oid}/messages`, d), box = $('#msgs'); if (!box) return;
+    const nm = $('#nomsg'); if (nm) nm.remove();
+    if (!box.querySelector(`[data-mid="${r.id}"]`)) box.insertAdjacentHTML('beforeend', msgHtml(r));
+    CHAT.last = Math.max(CHAT.last, r.id); box.scrollTop = box.scrollHeight; const i = document.querySelector('.cform input[name=body]'); i.value = ''; i.focus();
+  },
   async register(d) { d.name = (d.first + ' ' + d.last).trim(); me = await api('POST', '/api/register', d); go('#/dashboard'); },
   async forgot(d) { const r = await api('POST', '/api/password/forgot', d); RESET = {email: d.email.trim().toLowerCase(), emailOk: r.email_configured}; render(); },
   async reset(d) {
@@ -389,8 +546,12 @@ const forms = {
     go('#/dashboard');
   },
   async post(d) {
-    if (!photoState.changed) delete d.photo;
     const id = d.id; delete d.id;
+    d.photos = PH.list.slice(); delete d.photo;
+    d.prep_options = [...document.querySelectorAll('input[name=prep_opt]:checked')].map(c => c.value); delete d.prep_opt;
+    if (!d.prep_options.length) throw new Error('Choose at least one fish preparation option (Whole is the simplest).');
+    d.bulk_tiers = [...document.querySelectorAll('#tiers .tier')].map(r => ({min_kg: r.querySelector('.t-min').value, mode: r.querySelector('.t-mode').value, value: r.querySelector('.t-val').value})).filter(t => t.min_kg || t.value);
+    if (d.caught_at) { d.catch_date = d.caught_at.slice(0, 10); d.caught_at = new Date(d.caught_at).toISOString(); }
     if (id) { await api('PUT', '/api/listings/' + id, d); toast('Listing updated.'); }
     else { await api('POST', '/api/listings', d); toast('Fish posted.'); }
     go('#/listings');
@@ -399,6 +560,28 @@ const forms = {
   async profile(d) { if (avState.changed) d.avatar = avState.value; me = await api('PUT', '/api/me', d); refreshSaved(me); toast('Profile saved.'); render(); }
 };
 const actions = {
+  async histTab(v) { HIST_TAB = v; render(); },
+  async archive(id) { await api('POST', `/api/orders/${id}/archive`); toast('Moved to Archived.'); render(); },
+  async unarchive(id) { await api('POST', `/api/orders/${id}/unarchive`); toast('Moved back to Active.'); render(); },
+  async reviewAsk(id) {
+    $('#modal').innerHTML = `<div class="mdl"><div class="mbox"><h3>Rate this seller</h3><form data-form="review"><div class="err-msg" id="err"></div><input type="hidden" name="order_id" value="${id}">
+      <div class="starpick">${[5, 4, 3, 2, 1].map(n => `<input type="radio" id="st${n}" name="rating" value="${n}" required><label for="st${n}" title="${n} stars">★</label>`).join('')}</div>
+      <label>Your review (optional)<textarea name="comment" rows="3" maxlength="500" placeholder="How was the fish and the service?"></textarea></label>
+      <div class="mact"><button type="button" class="sm" data-act="closeModal">Cancel</button><button class="btn">Submit review</button></div></form></div></div>`;
+  },
+  async phCam() { $('#phCam').click(); },
+  async phGal() { $('#phGal').click(); },
+  async phRep(i) { PH.rep = +i; $('#phRep').click(); },
+  async phMain(i) { i = +i; PH.list.unshift(PH.list.splice(i, 1)[0]); drawPhotos(); },
+  async phLeft(i) { i = +i; if (i > 0) { [PH.list[i - 1], PH.list[i]] = [PH.list[i], PH.list[i - 1]]; drawPhotos(); } },
+  async phRight(i) { i = +i; if (i < PH.list.length - 1) { [PH.list[i + 1], PH.list[i]] = [PH.list[i], PH.list[i + 1]]; drawPhotos(); } },
+  async phDel(i) { PH.list.splice(+i, 1); drawPhotos(); },
+  async prepWhole() { document.querySelectorAll('input[name=prep_opt]').forEach(c => c.checked = c.value === 'whole'); },
+  async prepAll() { document.querySelectorAll('input[name=prep_opt]').forEach(c => c.checked = true); },
+  async tierAdd() { $('#tiers').insertAdjacentHTML('beforeend', tierRow()); },
+  async tierDel() { /* handled in click listener below */ },
+  async galPick(i) { $('#galMain').src = window._gal[+i]; document.querySelectorAll('.gthumbs button').forEach((b, n) => b.classList.toggle('on', n === +i)); },
+  async pickAvatarCam() { $('#avCam').click(); },
   async orderDone(id) { await api('POST', '/api/orders/' + id + '/complete'); toast('Marked as completed.'); render(); },
   async orderCancel(id) { if (!confirm('Cancel this order? The kg go back on sale.')) return; await api('POST', '/api/orders/' + id + '/cancel'); toast('Order cancelled.'); render(); },
   async banUser(id) { const reason = prompt('Why are you banning this account?', 'Fake account'); if (reason === null) return; await api('POST', '/api/admin/ban', {user_id: id, reason}); toast('Account banned.'); render(); },
@@ -515,7 +698,7 @@ function marketCards(rows) {
   if (!rows.length) return '<p class="empty">No fish matches your search. Try a different species or location.</p>';
   return rows.map(l => `<a class="mcard" href="#/listing/${l.id}"><div class="mimg">${l.photo ? `<img src="${esc(l.photo)}" alt="${esc(l.species)}" loading="lazy">` : FISH}</div>
     <div class="mbody"><h3>${esc(l.species)}</h3><div class="mprice">${peso(l.price_per_kg)}<small> per kg</small></div>
-    <div class="mmeta"><span class="badge">${cap(esc(l.freshness))}</span><span class="badge" style="background:var(--tint);color:var(--deep)">${l.source === 'farmed' ? 'Farm-raised' : 'Wild-caught'}</span><br>${kg(l.quantity_kg)} available · ${esc(l.location)}</div><div class="by">${av({name: l.fisher_name, avatar: l.fisher_avatar}, 'sm')}<span>${esc(l.fisher_name)}</span></div></div></a>`).join('');
+    <div class="mrate">${l.fisher_reviews ? `${stars(l.fisher_rating)} <small>${l.fisher_rating} (${l.fisher_reviews})</small>` : '<small class="muted">No reviews yet</small>'}</div><div class="mmeta">${l.bulk_tiers && l.bulk_tiers.length ? '<span class="badge bulk">Bulk discount</span>' : ''}<span class="badge">${cap(esc(l.freshness))}</span><span class="badge" style="background:var(--tint);color:var(--deep)">${l.source === 'farmed' ? 'Farm-raised' : 'Wild-caught'}</span><br>${kg(l.quantity_kg)} available · ${esc(l.location)}<br>${agoTag('Caught', l.caught_at || l.catch_date, 'caught')}</div><div class="by">${av({name: l.fisher_name, avatar: l.fisher_avatar}, 'sm')}<span>${esc(l.fisher_name)}</span></div></div></a>`).join('');
 }
 function drawMarket() {
   const q = $('#mq').value.trim().toLowerCase(), loc = $('#ml').value.trim().toLowerCase(), mp = parseFloat($('#mp').value), sort = $('#ms').value;
@@ -563,7 +746,7 @@ function readAvatar(file) {
 document.addEventListener('change', async e => {
   if (e.target.id !== 'avFile' || !e.target.files[0]) return;
   try {
-    const url = await readAvatar(e.target.files[0]);
+    const url = await uploadImage(e.target.files[0], 256, 0.85);
     avState.value = url; avState.changed = true; $('#avPrev').innerHTML = `<img src="${url}" alt="">`;
   } catch (err) { toast(err.message, true); }
 });
@@ -716,6 +899,7 @@ const passkeyErr = e => e && e.name === 'NotAllowedError' ? 'Fingerprint was can
 
 /* ---------- router ---------- */
 async function render() {
+  if (CHAT.timer) { clearInterval(CHAT.timer); CHAT.timer = null; }
   if (me === undefined) {
     try { me = (await api('GET', '/api/me')).user; }
     catch (e) { $('#root').innerHTML = `<div class="card" style="margin:60px auto;max-width:480px"><p class="empty">Cannot reach the FishMatch server. Make sure it is running, then open it from the address shown in its window (usually http://localhost:8000) and refresh.</p></div>`; return; }
@@ -731,7 +915,8 @@ async function render() {
       const key = (ALLOWED[me.role].includes(page) || page === 'history' || (page === 'admin' && me.is_admin)) ? page : 'dashboard';
       LIST = null;
       const p = await priv[key](arg);
-      $('#root').innerHTML = shell(key, p.title, p.html, p.stat);
+      $('#root').innerHTML = shell(key === 'chat' ? 'messages' : key === 'seller' ? 'market' : key, p.title, p.html, p.stat);
+      if (p.after) p.after();
     }
     scrollTo(0, 0);
     if (isPub) { initGoogle(); }
@@ -756,3 +941,29 @@ document.addEventListener('click', e => {  // clicking the page you are already 
   if (a && a.getAttribute('href') === location.hash && me) { e.preventDefault(); render(); }
 });
 render();
+
+/* ---------- v2 listeners: camera/gallery pickers, tiers, live price ---------- */
+document.addEventListener('click', e => { const b = e.target.closest('[data-act="tierDel"]'); if (b) b.closest('.tier').remove(); });
+document.addEventListener('input', e => { if (e.target.id === 'buyKg') updateQuote(); });
+document.addEventListener('change', async e => {
+  const id = e.target.id, files = e.target.files;
+  if (!files || !files.length) return;
+  if (id === 'phCam' || id === 'phGal' || id === 'phRep') {
+    try {
+      for (const f of [...files]) {
+        if (id !== 'phRep' && PH.list.length >= 6) { toast('You can add up to 6 photos.', true); break; }
+        toast('Uploading photo…');
+        const url = await uploadImage(f);
+        if (id === 'phRep' && PH.rep >= 0) PH.list[PH.rep] = url; else PH.list.push(url);
+      }
+      drawPhotos(); toast('Photo added. Press the save button to publish.');
+    } catch (err) { toast(err.message, true); }
+    e.target.value = '';
+  }
+  if (id === 'avCam') {
+    try {
+      const url = await uploadImage(files[0], 256, 0.85); avState.value = url; avState.changed = true; $('#avPrev').innerHTML = `<img src="${url}" alt="">`;
+    } catch (err) { toast(err.message, true); }
+    e.target.value = '';
+  }
+});

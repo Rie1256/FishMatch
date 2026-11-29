@@ -1,5 +1,5 @@
 // FishMatch service worker: caches the app shell only. /api/ calls always go to the network.
-const CACHE = "fishmatch-v1";
+const CACHE = "fishmatch-v2";
 const SHELL = ["/", "/style.css", "/app.js", "/i18n.js", "/logo.png", "/logo-light.png", "/favicon.png", "/manifest.json"];
 
 self.addEventListener("install", (e) => {

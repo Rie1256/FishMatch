@@ -5,10 +5,12 @@ import os
 import re
 from http.cookies import SimpleCookie
 import socket
+from urllib.parse import parse_qs
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import config
 from application import admin, auth, orders, buyer_mgmt, fish_mgmt, google_auth, mailer, matching, passkeys, recovery, user_mgmt
+from application import messenger, reviews, uploads
 
 # the FRONTEND folder sits next to backend/
 STATIC = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), "frontend")
@@ -21,8 +23,9 @@ ROUTES = []
 
 
 class Ctx:
-    def __init__(self, user, body, args, token, host=""):
+    def __init__(self, user, body, args, token, host="", query=None):
         self.user, self.body, self.args, self.token, self.host = user, body, args, token, host
+        self.query = query or {}
         self.new_token, self.clear = None, False
 
 
@@ -153,7 +156,47 @@ def _buy(c):
 
 @route("GET", "/api/orders")
 def _orders(c):
-    return 200, orders.history(c.user)
+    return 200, orders.history(c.user, (c.query.get("view") or ["all"])[0])
+
+
+@route("POST", r"/api/orders/(\d+)/(archive|unarchive)")
+def _order_archive(c):
+    return 200, orders.archive(c.user, c.args[0], c.args[1] == "archive")
+
+
+@route("PUT", "/api/settings/history")
+def _history_days(c):
+    return 200, orders.set_retention(c.user, c.body)
+
+
+@route("POST", r"/api/orders/(\d+)/review")
+def _review(c):
+    return 201, reviews.submit(c.user, c.args[0], c.body)
+
+
+@route("GET", r"/api/sellers/(\d+)")
+def _seller(c):
+    return 200, reviews.seller_profile(c.user, c.args[0])
+
+
+@route("GET", "/api/conversations")
+def _convos(c):
+    return 200, messenger.conversations(c.user)
+
+
+@route("GET", r"/api/orders/(\d+)/messages")
+def _thread(c):
+    return 200, messenger.thread(c.user, c.args[0], (c.query.get("after") or ["0"])[0])
+
+
+@route("POST", r"/api/orders/(\d+)/messages")
+def _send(c):
+    return 201, messenger.send(c.user, c.args[0], c.body)
+
+
+@route("POST", "/api/upload")
+def _upload(c):
+    return 201, {"url": uploads.save(c.user, c.body.get("data"))}
 
 
 @route("POST", r"/api/orders/(\d+)/(complete|cancel)")
@@ -253,12 +296,12 @@ class Handler(BaseHTTPRequestHandler):
     def log_message(self, *args):
         pass
 
-    def _send(self, code, body, ctype="application/json", cookie=None):
+    def _send(self, code, body, ctype="application/json", cookie=None, cache="no-store"):
         data = body if isinstance(body, bytes) else json.dumps(body, default=str).encode()
         self.send_response(code)
         self.send_header("Content-Type", ctype if ctype.startswith("image/") else ctype + "; charset=utf-8")
         self.send_header("Content-Length", str(len(data)))
-        self.send_header("Cache-Control", "no-store")
+        self.send_header("Cache-Control", cache)
         self.send_header("X-Content-Type-Options", "nosniff")
         if cookie:
             self.send_header("Set-Cookie", cookie)
@@ -273,7 +316,12 @@ class Handler(BaseHTTPRequestHandler):
         return c[COOKIE].value if COOKIE in c else None
 
     def _dispatch(self, method):
-        path = self.path.split("?")[0]
+        path, _, qs = self.path.partition("?")
+        if path.startswith("/uploads/"):  # photos: unguessable file names, so <img> tags work without a login header
+            got = uploads.read(path[len("/uploads/"):]) if method == "GET" else None
+            if not got:
+                return self._send(404, {"error": "Not found."})
+            return self._send(200, got[0], got[1], cache="public, max-age=31536000, immutable")
         if not path.startswith("/api/"):
             name, ctype = ("index.html", "text/html") if path not in STATIC_FILES else (path.lstrip("/"), STATIC_FILES[path])
             with open(os.path.join(STATIC, name), "rb") as f:
@@ -294,7 +342,7 @@ class Handler(BaseHTTPRequestHandler):
             body = {}
             n = int(self.headers.get("Content-Length") or 0)
             if n:
-                if n > 700000:
+                if n > 1000000:
                     raise ValueError("Request too large.")
                 body = json.loads(self.rfile.read(n).decode("utf-8"))
                 if not isinstance(body, dict):
@@ -302,7 +350,7 @@ class Handler(BaseHTTPRequestHandler):
             user = auth.user_from_token(token)
             if needs_login and not user:
                 raise auth.AuthError("Please log in.")
-            ctx = Ctx(user, body, args, token, self.headers.get("Host") or "")
+            ctx = Ctx(user, body, args, token, self.headers.get("Host") or "", parse_qs(qs))
             code, data = fn(ctx)
             cookie = None
             # On localhost the page may be shown inside another page (e.g. VS Code's built-in browser). Browsers then

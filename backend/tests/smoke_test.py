@@ -75,11 +75,11 @@ check("serves frontend css and js", b"teal theme" in urllib.request.urlopen(BASE
 PHOTO = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQABAAD/2wBD"
 code, l2 = fisher.call("POST", "/api/listings", {"species": "Bangus", "quantity_kg": 50, "price_per_kg": 160, "location": "Batangas",
                                                   "source": "farmed", "delivery": "both", "min_order_kg": 5, "photo": PHOTO})
-check("post with photo, source, delivery", code == 201 and l2["photo"] == PHOTO and l2["source"] == "farmed" and l2["min_order_kg"] == 5)
+check("post with photo, source, delivery", code == 201 and l2["photo"].startswith("/uploads/") and l2["source"] == "farmed" and l2["min_order_kg"] == 5)
 check("bad photo rejected", fisher.call("POST", "/api/listings", {"species": "Tuna", "quantity_kg": 5, "price_per_kg": 9, "location": "X", "photo": "<script>"})[0] == 400)
 check("min order above quantity rejected", fisher.call("POST", "/api/listings", {"species": "Tuna", "quantity_kg": 5, "price_per_kg": 9, "location": "X", "min_order_kg": 50})[0] == 400)
 code, e = fisher.call("PUT", "/api/listings/%d" % l2["id"], {"species": "Bangus", "quantity_kg": 40, "price_per_kg": 150, "location": "Batangas"})
-check("edit keeps photo when none sent", code == 200 and e["price_per_kg"] == 150 and e["photo"] == PHOTO)
+check("edit keeps photo when none sent", code == 200 and e["price_per_kg"] == 150 and e["photo"] == l2["photo"])
 code, e = fisher.call("PUT", "/api/listings/%d" % l2["id"], {"species": "Bangus", "quantity_kg": 40, "price_per_kg": 150, "location": "Batangas", "photo": ""})
 check("edit can remove photo", code == 200 and e["photo"] == "")
 check("buyer cannot edit listing", buyer.call("PUT", "/api/listings/%d" % l2["id"], {"species": "x"})[0] == 403)

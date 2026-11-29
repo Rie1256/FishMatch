@@ -96,3 +96,14 @@ A listing must be the requested species and score at least 50. Change `WEIGHTS` 
 - **History:** the *History* page lists every sale (fisherfolk) or purchase (buyer) with date, quantity, total and the other person.
 - **Fake accounts:** any user can press *Report this account* on a listing. Admins see reports on the *Admin* page and can **Ban** (logged out everywhere, can never log in, listings removed, open orders cancelled) or **Unban**.
 - **Make an admin:** create the account normally, then run `python make_admin.py you@email.com` and log in again.
+
+## v2 features (prep options, bulk price, archive, reviews, messenger, catch time, photos)
+
+- **Fish preparation:** the seller ticks which options they offer (Whole, Scaled & Gutted, Sliced) per listing. Buyers only see those; the choice is saved on the order (`orders.prep`).
+- **Bulk pricing:** the seller adds rules per listing: *price per kg from X kg* or *fixed total for X kg* (`fish_listings.bulk_tiers`). The server works out the final price at checkout (`application/pricing.py`); the buyer sees regular price, bulk price and savings first. A fixed total of ₱420 for 5 kg means ₱84/kg for orders of 5 kg and above.
+- **History archive:** Active / Archived tabs, Archive and Unarchive buttons. Settings -> History retention (default 30 days): finished orders older than that move to Archived, archived records leave your view after the same number of days. Rows are never deleted from `orders`.
+- **Ratings and reviews:** `#/seller/<id>`. Only the buyer of a completed order can review it, once (`reviews` table, UNIQUE per order).
+- **Messenger:** one private chat per order (`messages` table). Only that order's buyer and seller can read or write it. Open it from History, Messages, or the seller profile.
+- **Catch time:** the seller sets when the fish was caught (`caught_at`); the page also shows a separate "Listing updated" time (`updated_at`). Both are live ("3 hours ago").
+- **Photos:** camera ("Take photo") and gallery on Post fish (up to 6, main photo, reorder, replace, remove) and on Profile. Files are saved in the `uploads/` folder (set `FISHMATCH_UPLOADS` to use another folder) and the database keeps only the link. Back up `uploads/` together with `fishmatch.db`.
+- The database upgrades itself on start (`init_db`). Run the new checks with `python tests/test_features.py`.

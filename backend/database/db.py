@@ -2,6 +2,7 @@
 """Database layer: SQLite connection and schema (users, fish_listings, buyer_requirements, match_results)."""
 import os
 import sqlite3
+from datetime import datetime, timezone
 from contextlib import closing
 
 SCHEMA = """
@@ -63,6 +64,29 @@ CREATE TABLE IF NOT EXISTS match_results(
   buyer_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
   score REAL NOT NULL, created_at TEXT DEFAULT CURRENT_TIMESTAMP,
   UNIQUE(requirement_id, listing_id));
+CREATE TABLE IF NOT EXISTS reviews(
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  order_id INTEGER NOT NULL UNIQUE REFERENCES orders(id) ON DELETE CASCADE,
+  seller_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  buyer_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  rating INTEGER NOT NULL CHECK(rating BETWEEN 1 AND 5), comment TEXT NOT NULL DEFAULT '',
+  created_at TEXT DEFAULT CURRENT_TIMESTAMP);
+CREATE TABLE IF NOT EXISTS messages(
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  order_id INTEGER NOT NULL REFERENCES orders(id) ON DELETE CASCADE,
+  sender_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  body TEXT NOT NULL, created_at TEXT DEFAULT CURRENT_TIMESTAMP);
+CREATE INDEX IF NOT EXISTS idx_messages_order ON messages(order_id, id);
+CREATE TABLE IF NOT EXISTS order_history(
+  order_id INTEGER NOT NULL REFERENCES orders(id) ON DELETE CASCADE,
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  state TEXT NOT NULL CHECK(state IN ('archived','restored','hidden')),
+  archived_at TEXT DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY(order_id, user_id));
+CREATE TABLE IF NOT EXISTS uploads(
+  name TEXT PRIMARY KEY,
+  owner_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  created_at TEXT DEFAULT CURRENT_TIMESTAMP);
 """
 
 
@@ -79,11 +103,18 @@ def connect():
 
 
 NEW_LISTING_COLUMNS = [("photo", "TEXT DEFAULT ''"), ("source", "TEXT NOT NULL DEFAULT 'wild'"),
-                       ("delivery", "TEXT NOT NULL DEFAULT 'pickup'"), ("min_order_kg", "REAL NOT NULL DEFAULT 0")]
+                       ("delivery", "TEXT NOT NULL DEFAULT 'pickup'"), ("min_order_kg", "REAL NOT NULL DEFAULT 0"),
+                       ("prep_options", "TEXT NOT NULL DEFAULT '[\"whole\"]'"), ("bulk_tiers", "TEXT NOT NULL DEFAULT '[]'"),
+                       ("caught_at", "TEXT NOT NULL DEFAULT ''"), ("updated_at", "TEXT NOT NULL DEFAULT ''"),
+                       ("photos", "TEXT NOT NULL DEFAULT '[]'")]
+
+NEW_ORDER_COLUMNS = [("prep", "TEXT NOT NULL DEFAULT 'whole'"), ("regular_total", "REAL NOT NULL DEFAULT 0"),
+                     ("discount", "REAL NOT NULL DEFAULT 0")]
 
 
 NEW_USER_COLUMNS = [("avatar", "TEXT DEFAULT ''"), ("bio", "TEXT DEFAULT ''"), ("has_password", "INTEGER NOT NULL DEFAULT 1"),
-                    ("banned", "INTEGER NOT NULL DEFAULT 0"), ("ban_reason", "TEXT DEFAULT ''"), ("is_admin", "INTEGER NOT NULL DEFAULT 0")]
+                    ("banned", "INTEGER NOT NULL DEFAULT 0"), ("ban_reason", "TEXT DEFAULT ''"), ("is_admin", "INTEGER NOT NULL DEFAULT 0"),
+                    ("history_days", "INTEGER NOT NULL DEFAULT 30")]
 
 
 def init_db():
@@ -101,7 +132,17 @@ def init_db():
         for name, decl in NEW_LISTING_COLUMNS:  # upgrade databases made by an earlier version
             if name not in have:
                 c.execute("ALTER TABLE fish_listings ADD COLUMN %s %s" % (name, decl))
+        have_o = set(r[1] for r in c.execute("PRAGMA table_info(orders)"))
+        for name, decl in NEW_ORDER_COLUMNS:
+            if name not in have_o:
+                c.execute("ALTER TABLE orders ADD COLUMN %s %s" % (name, decl))
+        # old listings: use their created time as the "last updated" and their catch date as the catch time
+        c.execute("UPDATE fish_listings SET updated_at=strftime('%Y-%m-%dT%H:%M:%SZ', created_at) WHERE updated_at=''")
         c.commit()
+
+
+def now_iso():
+    return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
 def fetch_all(sql, params=()):
