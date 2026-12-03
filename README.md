@@ -85,6 +85,11 @@ Calls only go downward: presentation → application → data access → databas
 Score out of 100 = species 40 + price 25 + quantity 15 + location 10 + freshness 10.
 A listing must be the requested species and score at least 50. Change `WEIGHTS` and `MIN_SCORE` in `backend/application/matching.py`.
 
+### Ranked matches with percentage (buyer side)
+When a buyer submits a requirement, `POST /api/requirements` saves it and runs `matching.run_matching`, which scores every active fisherfolk listing against it. Results are stored in `match_results` and shown in **Matching results** ranked from highest to lowest (`ORDER BY score DESC`). Each row shows its rank (#1, #2...), the match percentage with a bar, and a label: **High match** (80% and up, the buyer will most likely buy), **Good match** (65-79%), **Possible** (below 65%). New listings and new requirements re-run the matching, so the ranking stays current.
+
+Flow: Buyer submits requirement → Presentation (`api.py`) → Application (`matching.py` weighted score) → Data Access (`match_repo`) → Database (`match_results`) → ranked list with % shown to the buyer.
+
 ## Prototype limits (before real use)
 
 - Sessions are HttpOnly cookies that expire after 7 days and are kept in memory (restarting the server logs everyone out). State-changing requests need an `X-Requested-With` header as basic CSRF protection. Add HTTPS before deploying.
