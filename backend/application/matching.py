@@ -73,3 +73,8 @@ def for_buyer(user):
 
 def for_owner(user):
     return match_repo.list_for_owner(user["id"])
+
+
+def dismiss(user, match_id):
+    match_repo.dismiss(user["id"], match_id)
+    return {"ok": True}
