@@ -339,8 +339,8 @@ function matchTable(rows, searching) {
     ? `<p class="empty">No matches yet. When a buyer asks for fish like yours, they show up here.</p>`
     : `<p class="empty">No matches yet. <a href="#/requirement">Submit a requirement</a> or check back after fisherfolk post new fish.</p>`;
   return fisher()
-    ? `<div class="tw"><table><thead><tr><th>Buyer</th><th>Wants</th><th>Pays up to</th><th>Your fish</th><th>Contact</th><th>Score</th></tr></thead><tbody>${rows.map(m => `<tr><td>${esc(m.buyer_name)}<br><small style="color:var(--mute)">${esc(m.buyer_location)}</small></td><td>${esc(m.species)}, ${kg(m.wanted_kg)}</td><td>${peso(m.max_price_per_kg)}/kg</td><td>${kg(m.quantity_kg)} at ${peso(m.price_per_kg)}/kg</td><td>${esc(m.buyer_phone)}</td><td>${scoreTag(m.score)}</td></tr>`).join('')}</tbody></table></div>`
-    : `<div class="tw"><table><thead><tr><th>Fish</th><th>Seller</th><th>Available</th><th>Price</th><th>Location</th><th>Freshness</th><th>Match</th><th></th></tr></thead><tbody>${rows.map((m, i) => `<tr><td><span class="rank">#${i + 1}</span> <b>${esc(m.species)}</b></td><td>${esc(m.fisher_name)}</td><td>${kg(m.quantity_kg)}</td><td>${peso(m.price_per_kg)}/kg</td><td>${esc(m.location)}</td><td>${cap(esc(m.freshness))}</td><td>${pctTag(m.score)}</td><td><a class="sm" href="#/listing/${m.listing_id}">Details</a></td></tr>`).join('')}</tbody></table></div>`;
+    ? `<div class="tw"><table><thead><tr><th>Buyer</th><th>Wants</th><th>Pays up to</th><th>Your fish</th><th>Contact</th><th>Score</th><th></th></tr></thead><tbody>${rows.map(m => `<tr><td>${esc(m.buyer_name)}<br><small style="color:var(--mute)">${esc(m.buyer_location)}</small></td><td>${esc(m.species)}, ${kg(m.wanted_kg)}</td><td>${peso(m.max_price_per_kg)}/kg</td><td>${kg(m.quantity_kg)} at ${peso(m.price_per_kg)}/kg</td><td>${esc(m.buyer_phone)}</td><td>${scoreTag(m.score)}</td><td><button type="button" class="sm del" data-act="removeMatch" data-id="${m.id}">Remove</button></td></tr>`).join('')}</tbody></table></div>`
+    : `<div class="tw"><table><thead><tr><th>Fish</th><th>Seller</th><th>Available</th><th>Price</th><th>Location</th><th>Freshness</th><th>Match</th><th></th></tr></thead><tbody>${rows.map((m, i) => `<tr><td><span class="rank">#${i + 1}</span> <b>${esc(m.species)}</b></td><td>${esc(m.fisher_name)}</td><td>${kg(m.quantity_kg)}</td><td>${peso(m.price_per_kg)}/kg</td><td>${esc(m.location)}</td><td>${cap(esc(m.freshness))}</td><td>${pctTag(m.score)}</td><td><a class="sm" href="#/listing/${m.listing_id}">Details</a> <button type="button" class="sm del" data-act="removeMatch" data-id="${m.id}">Remove</button></td></tr>`).join('')}</tbody></table></div>`;
 }
 
 /* ---------- private pages ---------- */
@@ -675,6 +675,7 @@ const actions = {
   },
   async forgetAcc(email) { if (!confirm('Remove this account from this device?')) return; forgetAccount(email); render(); },
   async sold(id) { await api('POST', `/api/listings/${id}/sold`); toast('Marked as sold.'); render(); },
+  async removeMatch(id) { await api('DELETE', '/api/matches/' + id); toast('Match removed.'); render(); },
   async delListing(id) { if (!confirm('Delete this listing?')) return; await api('DELETE', '/api/listings/' + id); toast('Listing deleted.'); render(); },
   async cancelReq(id) { if (!confirm('Cancel this requirement?')) return; await api('DELETE', '/api/requirements/' + id); toast('Requirement cancelled.'); render(); },
   async rematch() { await api('POST', '/api/match'); toast('Matches refreshed.'); render(); }
