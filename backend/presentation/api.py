@@ -397,6 +397,11 @@ def _matches(c):
     return 200, (matching.for_owner if _is_fisher(c) else matching.for_buyer)(c.user)
 
 
+@route("DELETE", r"/api/matches/(\d+)")
+def _match_remove(c):
+    return 200, matching.dismiss(c.user, int(c.args[0]))
+
+
 @route("GET", "/api/feed")
 def _feed(c):
     return 200, social.feed(c.user, {k: v[0] for k, v in c.query.items()})
