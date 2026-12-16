@@ -57,6 +57,10 @@ CREATE TABLE IF NOT EXISTS buyer_requirements(
   species TEXT NOT NULL, quantity_kg REAL NOT NULL, max_price_per_kg REAL NOT NULL,
   location TEXT NOT NULL, min_freshness TEXT NOT NULL DEFAULT 'fair',
   status TEXT NOT NULL DEFAULT 'active', created_at TEXT DEFAULT CURRENT_TIMESTAMP);
+CREATE TABLE IF NOT EXISTS dismissed_matches(
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  requirement_id INTEGER NOT NULL, listing_id INTEGER NOT NULL,
+  PRIMARY KEY(user_id, requirement_id, listing_id));
 CREATE TABLE IF NOT EXISTS match_results(
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   requirement_id INTEGER NOT NULL REFERENCES buyer_requirements(id) ON DELETE CASCADE,
